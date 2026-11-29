@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react"
 
-import { TimeChart, type ChartRow, type ChartSeries } from "@/components/Chart"
+import { ChartZoomReset, TimeChart, type ChartRow, type ChartSeries } from "@/components/Chart"
 import { PingTooltip } from "@/components/ChartTooltip"
 import { ProbeLegendButton } from "@/components/ProbeLegendButton"
 import { ProbePicker } from "@/components/ProbePicker"
@@ -48,18 +48,21 @@ export function LatencyCharts({ rows, probes, hours, step, smooth, connectGaps, 
   const scrollTop = useRef(0)
   const setView = (next: LatencyChartSelection["view"], probeId?: number) => {
     if (scroller.current) scrollTop.current = scroller.current.scrollTop
-    onStateChange((previous) => ({
-      ...previous, view: next, solo: next === "rows" ? null : probeId ?? previous.solo,
-      hidden: probeId === undefined ? previous.hidden : previous.hidden.filter((id) => id !== probeId),
-    }))
+    onStateChange((previous) => {
+      if (probeId === undefined) return { ...previous, view: next, solo: next === "rows" ? null : previous.solo }
+      const ids = previous.ids.filter((id) => probes.some((probe) => probe.id === id))
+      if (!ids.includes(probeId)) {
+        if (ids.length >= COMPARE_LIMIT) return previous
+        ids.push(probeId)
+      }
+      return { ...previous, view: next, ids, solo: probeId, hidden: previous.hidden.filter((id) => id !== probeId) }
+    })
   }
   const [more, setMore] = useState(false)
   const selected = selection.filter((id) => probes.some((probe) => probe.id === id))
-  const soloAvailable = solo !== null && probes.some((probe) => probe.id === solo)
-  const legendIds = soloAvailable && !selected.includes(solo) ? [...selected, solo] : selected
-  const compared = (solo === null ? selected : soloAvailable ? [solo] : []).filter((id) => !state.hidden.includes(id))
+  const compared = selected.filter((id) => (solo === null || id === solo) && !state.hidden.includes(id))
   const comparedProbes = compared.flatMap((id) => probes.find((probe) => probe.id === id) ?? [])
-  const legendProbes = legendIds.flatMap((id) => probes.find((probe) => probe.id === id) ?? [])
+  const legendProbes = selected.flatMap((id) => probes.find((probe) => probe.id === id) ?? [])
   const rowByTs = useMemo(() => new Map(rows.map((row) => [row.ts, row])), [rows])
   const latest = useMemo(() => new Map(probes.map((probe) => [probe.id, probe.points.reduce<Probe["points"][number] | null>(
     (last, point) => Number.isFinite(point.ts) && point.ts > 0 && (!last || point.ts > last.ts) ? point : last, null,
@@ -93,16 +96,14 @@ export function LatencyCharts({ rows, probes, hours, step, smooth, connectGaps, 
   const lookAt = (id: number) => setView("compare", id)
   const toggleShown = (id: number) => onStateChange((previous) => {
     const hidden = new Set(previous.hidden)
-    // 未选中的线路可临时独看，隐藏后仍保留它自己的图例
-    const previewOnly = previous.solo === id && !previous.ids.includes(id)
     const shown = (previous.solo === null || previous.solo === id) && !hidden.has(id)
-    if (previous.solo !== null && !previewOnly) {
+    if (previous.solo !== null) {
       // 退出独看时，其余线路保持隐藏，由图例逐条恢复
       for (const one of previous.ids) if (one !== previous.solo) hidden.add(one)
     }
     if (shown) hidden.add(id)
     else hidden.delete(id)
-    return { ...previous, solo: previewOnly ? previous.solo : null, hidden: [...hidden] }
+    return { ...previous, solo: null, hidden: [...hidden] }
   })
   const lineOptions = { rows, hours, step, domain: "auto" as const, unit: "ms", connectGaps, smoothLines, from, to, onZoom }
 
@@ -152,36 +153,40 @@ export function LatencyCharts({ rows, probes, hours, step, smooth, connectGaps, 
   }, [view, probes.length])
 
   return (
-    <div data-latency-charts data-latency-view={view} className="space-y-3">
-      <div className="flex flex-wrap items-center gap-1">
-        <button type="button" aria-pressed={view === "rows"} onClick={() => setView("rows")} className={`tap tap-y-6 rounded-md px-2.5 py-1 text-xs motion-safe:transition-colors ${view === "rows" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>分行</button>
-        <button type="button" aria-pressed={view === "compare"} disabled={legendProbes.length === 0} onClick={() => setView("compare")} className={`tap tap-y-6 rounded-md px-2.5 py-1 text-xs motion-safe:transition-colors disabled:opacity-40 ${view === "compare" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>对比{legendProbes.length > 0 ? ` · ${compared.length}` : ""}</button>
-        {view === "rows" && probes.length > 0 && probes.length <= COMPARE_LIMIT && <button type="button" data-probe-select-all className="tap tap-y-6 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" onClick={selectAll}>{selected.length === probes.length ? "取消全选" : "全选"}</button>}
-        <ProbePicker probes={probes} selected={selected} limit={COMPARE_LIMIT} onToggle={toggle} onClear={clearSelection} onAll={selectAll} />
-        {selected.length > 0 && <button type="button" className="tap tap-y-6 text-xs text-muted-foreground hover:text-foreground" onClick={clearSelection}>清除选择</button>}
+    <div data-latency-charts data-latency-view={view} className="@container space-y-3">
+      <div className="flex items-center gap-0.5 whitespace-nowrap @min-[12rem]:gap-1">
+        <button type="button" aria-pressed={view === "rows"} onClick={() => setView("rows")} className={`tap tap-y-6 rounded-md px-1 py-1 @min-[18rem]:px-2.5 text-xs motion-safe:transition-colors ${view === "rows" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>线路</button>
+        <button type="button" aria-pressed={view === "compare"} disabled={legendProbes.length === 0} onClick={() => setView("compare")} className={`tap tap-y-6 rounded-md px-1 py-1 @min-[18rem]:px-2.5 text-xs motion-safe:transition-colors disabled:opacity-40 ${view === "compare" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>对比{legendProbes.length > 0 && <span className="sr-only @min-[18rem]:not-sr-only"> · {compared.length}</span>}</button>
+        {(view === "rows" || comparedProbes.length > 0) && <ChartZoomReset {...lineOptions} toolbar label={view === "rows" ? "线路" : "对比"} />}
+        {view === "rows" && probes.length > 0 && probes.length <= COMPARE_LIMIT && <button type="button" data-probe-select-all className="tap tap-y-6 hidden rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground @md:inline-flex" onClick={selectAll}>{selected.length === probes.length ? "取消全选" : "全选"}</button>}
+        <div className="ml-auto flex items-center gap-1">
+          {selected.length > 0 && <button type="button" className="tap tap-y-6 hidden text-xs text-muted-foreground hover:text-foreground @md:inline-flex" onClick={clearSelection}>清除选择</button>}
+          <ProbePicker probes={probes} selected={selected} limit={COMPARE_LIMIT} onToggle={toggle} onClear={clearSelection} onAll={selectAll} />
+        </div>
       </div>
       {view === "rows" ? (
-        <div ref={scroller} data-latency-scroll data-more={more ? "" : undefined} tabIndex={0} role="group" aria-label="延迟线路" className="max-h-[min(36rem,70dvh)] overflow-y-auto pr-1 focus-visible:outline-2 focus-visible:outline-ring [scrollbar-gutter:stable]">
-          <div className="space-y-3">
+        <div ref={scroller} data-latency-scroll data-more={more ? "" : undefined} tabIndex={0} role="group" aria-label="延迟线路" className="max-h-[min(36rem,70dvh)] overflow-y-auto focus-visible:outline-2 focus-visible:outline-ring">
+          <div className="detail-chart-grid">
             {probes.map((probe) => {
               const last = latest.get(probe.id)
               const value = last?.latency
               const chosen = selected.includes(probe.id)
+              const atLimit = !chosen && selected.length >= COMPARE_LIMIT
               return (
-                <div key={probe.id} data-latency-row={probe.id} className={`rounded-lg corner-squircle border p-3 ${chosen ? "border-ring bg-muted/20" : ""}`}>
-                  <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <div key={probe.id} data-latency-row={probe.id} className="min-w-0">
+                  <div className="mb-2 flex items-center gap-3">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                       <label className="tap tap-y-15 shrink-0 cursor-pointer">
-                        <input type="checkbox" data-probe-select={probe.id} aria-label={`对比：${probe.name}`} checked={chosen} disabled={!chosen && selected.length >= COMPARE_LIMIT} title={!chosen && selected.length >= COMPARE_LIMIT ? "最多对比六条线路" : probe.name} onChange={() => toggle(probe.id)} className="accent-foreground" />
+                        <input type="checkbox" data-probe-select={probe.id} aria-label={`对比：${probe.name}`} checked={chosen} disabled={atLimit} title={atLimit ? "最多对比六条线路" : probe.name} onChange={() => toggle(probe.id)} className="accent-foreground" />
                       </label>
-                      <ProbeLegendButton row id={probe.id} name={probe.name} stroke="var(--chart-1)" loss={probe.loss} shown highlighted={false} onToggle={() => toggle(probe.id)} onSolo={() => lookAt(probe.id)} onHighlight={() => undefined} />
+                      <ProbeLegendButton row id={probe.id} name={probe.name} stroke="var(--chart-1)" loss={probe.loss} shown={chosen} disabled={atLimit} highlighted={false} onToggle={() => toggle(probe.id)} onSolo={() => lookAt(probe.id)} onHighlight={() => undefined} />
                     </div>
-                    <div className="tnum flex w-full shrink-0 items-center gap-3 pl-6 text-xs text-muted-foreground sm:w-auto sm:pl-0">
+                    <div className="tnum flex shrink-0 items-center gap-3 whitespace-nowrap text-xs text-muted-foreground">
                       <span data-probe-latest title={last ? `最近样本：${new Date(last.ts * 1_000).toLocaleString("zh-CN")}` : undefined} className="font-medium text-foreground">{typeof value === "number" && Number.isFinite(value) ? milliseconds(value) : last ? "无响应" : "无数据"}</span>
                       <span data-probe-loss>丢包 {lossLabel(probe.loss)}</span>
                     </div>
                   </div>
-                  <div className="h-28 w-full text-muted-foreground">
+                  <div className="h-40 w-full text-muted-foreground">
                     {visibleRows.has(probe.id) && <TimeChart {...lineOptions} left={axisLeft} onAxisLeftChange={shareAxis} series={[
                       { key: bandKey(probe.id), name: probe.name, color: "var(--chart-1)", band: true },
                       { key: lineKey(probe.id), name: probe.name, color: "var(--chart-1)" },

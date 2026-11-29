@@ -24,7 +24,7 @@ function suppressLongPressClick() {
 }
 
 /** 单击显隐，双击或触屏长按独看，保持一枚简约图例按钮 */
-export function ProbeLegendButton({ id, name, stroke, width, loss, shown, highlighted, onToggle, onSolo, onHighlight, row = false }: {
+export function ProbeLegendButton({ id, name, stroke, width, loss, shown, highlighted, onToggle, onSolo, onHighlight, row = false, disabled = false }: {
   id: number
   name: string
   stroke: string
@@ -36,6 +36,7 @@ export function ProbeLegendButton({ id, name, stroke, width, loss, shown, highli
   onSolo: () => void
   onHighlight: (kind: "hover" | "focus", active: boolean) => void
   row?: boolean
+  disabled?: boolean
 }) {
   const press = useRef<{ timer: number; x: number; y: number } | null>(null)
   const suppressClick = useRef(false)
@@ -53,10 +54,12 @@ export function ProbeLegendButton({ id, name, stroke, width, loss, shown, highli
       type="button"
       data-probe-toggle={id}
       aria-pressed={shown}
-      title={name}
+      disabled={disabled}
+      title={disabled ? "最多对比六条线路" : name}
       onClick={(event) => {
         if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; return }
         suppressClick.current = false
+        if (pointerType.current === "mouse" && event.detail > 1) return
         onToggle()
       }}
       onDoubleClick={() => { if (pointerType.current === "mouse") onSolo() }}
@@ -65,7 +68,7 @@ export function ProbeLegendButton({ id, name, stroke, width, loss, shown, highli
         suppressClick.current = false
         pointerType.current = e.pointerType
         if (e.pointerType === "mouse") return
-        // 长按结束后的兼容点击仍落在这枚图例，避免落到相邻按钮。
+        // 长按结束后的兼容点击仍落在这枚图例，避免落到相邻按钮
         try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* 指针已结束时忽略 */ }
         press.current = {
           x: e.clientX, y: e.clientY,

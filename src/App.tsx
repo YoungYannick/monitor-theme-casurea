@@ -89,20 +89,20 @@ function DetailSkeleton({ hasRemarks = false }: { hasRemarks?: boolean }) {
         </div>
       )}
       <div className="space-y-2 border-t pt-4">
-        <div className="flex gap-1">
+        <div className="flex items-center gap-1">
           <Skeleton className="h-6 w-12" />
           <Skeleton className="h-6 w-16" />
+          <Skeleton className="ml-auto h-4 w-28" />
         </div>
         <div className="flex gap-1">
           <Skeleton className="h-6 w-16" />
           <Skeleton className="h-6 w-16" />
           <Skeleton className="h-6 w-16" />
         </div>
-        <Skeleton className="h-4 w-36" />
       </div>
-      {/* 四张资源图（整页详情的默认页签）：是上面页签块的**兄弟**，别嵌进去 */}
-      <div className="space-y-5">
-        {[0, 1, 2, 3].map((i) => (
+      {/* 按资源页的响应式网格预留六张图的位置 */}
+      <div className="detail-chart-grid">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
           <div key={i}>
             <Skeleton className="mb-2 h-4 w-16" />
             <Skeleton className="h-40 w-full" />
@@ -527,7 +527,7 @@ export default function App() {
             <Suspense fallback={<DetailSkeleton hasRemarks={hasDetailRemarks(selected, config.remarkPlacement)} />}>
               {/* 整页详情与紧凑展开里是同一个组件：保留天数也要一起给它，
                   否则「展开里有 30 天、点进去只有 7 天」会显得不一致 */}
-              <DetailLoader node={selected} historyDays={me.history_days} remarkPlacement={config.remarkPlacement} onLoadFailureBack={() => go(null)} />
+              <DetailLoader key={selected.id} node={selected} historyDays={me.history_days} remarkPlacement={config.remarkPlacement} onLoadFailureBack={() => go(null)} />
             </Suspense>
           ) : (
             <p className="py-16 text-center text-sm text-muted-foreground">

@@ -20,8 +20,9 @@ export function ProbePicker({ probes, selected, limit, onToggle, onClear, onAll 
   return (
     <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (!next) setQuery("") }}>
       <Popover.Trigger asChild>
-        <button type="button" data-probe-picker className="tap tap-y-6 ml-auto inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
-          选择线路<span className="tnum">{selected.length}/{limit}</span><ChevronDown className="size-3" aria-hidden />
+        <button type="button" data-probe-picker aria-label={`选择线路，已选 ${selected.length}/${limit}`} className="tap tap-y-6 inline-flex items-center gap-1 rounded-md border px-1 py-1 @min-[12rem]:px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground @min-[18rem]:gap-1.5 @min-[18rem]:px-2.5">
+          <span className="hidden @min-[18rem]:inline">选择线路</span><span className="@min-[18rem]:hidden">选线</span>
+          <span className="tnum hidden @min-[10rem]:inline">{selected.length}/{limit}</span><ChevronDown className="hidden size-3 @min-[18rem]:block" aria-hidden />
         </button>
       </Popover.Trigger>
       <Popover.Portal>

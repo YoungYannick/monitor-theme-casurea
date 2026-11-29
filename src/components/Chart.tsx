@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import { RotateCcw } from "lucide-react"
 
 import { ChartTooltip } from "@/components/ChartTooltip"
 import { linePath } from "@/lib/chart-path"
@@ -26,6 +27,20 @@ export type ChartSeries = {
 }
 
 export type ChartRow = { ts: number } & Record<string, number | [number, number] | null | undefined>
+
+export function ChartZoomReset({ label, rows, from = 0, to = rows.length - 1, onZoom, toolbar = false }:
+  Pick<React.ComponentProps<typeof TimeChart>, "label" | "rows" | "from" | "to" | "onZoom"> & { toolbar?: boolean }) {
+  const last = rows.length - 1
+  if (!onZoom || last < 1 || (from <= 0 && to >= last)) return null
+  const actionLabel = toolbar ? `重置${label}缩放` : `${label}：重置缩放`
+  return (
+    <button type="button" title={toolbar ? actionLabel : "重置缩放"} aria-label={actionLabel}
+      onClick={() => onZoom(0, last)}
+      className={`inline-flex items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-ring ${toolbar ? "tap tap-y-6 size-6 shrink-0 bg-muted text-foreground hover:bg-accent" : "absolute top-1/2 right-0 size-8 -translate-y-1/2 text-muted-foreground hover:bg-muted hover:text-foreground"}`}>
+      <RotateCcw aria-hidden="true" className="size-3.5" />
+    </button>
+  )
+}
 
 const Y_LABEL_X = 2
 const Y_AXIS_GAP = 8
@@ -139,7 +154,7 @@ export function TimeChart({
   // 触摸点出的数值浮层：滚动或点图表外要自动收掉（鼠标悬浮由 onMouseLeave 管）
   const touchHover = useRef(false)
 
-  // 横向拖动才拦页面滚动；纵向仍让页面滚。否则浏览器会把拖动判成 pan 并发出 pointercancel，选框中途丢失
+  // 横向拖动才拦页面滚动；纵向仍让页面滚 否则浏览器会把拖动判成 pan 并发出 pointercancel，选框中途丢失
   useEffect(() => {
     const el = box.current
     if (!el) return
@@ -362,7 +377,6 @@ export function TimeChart({
         payload: hovered as unknown as Record<string, unknown>,
       }))
     : []
-  const zoomed = !!onZoom && (a > 0 || b < last)
   const sel = drag && view.length > 0
     ? { lo: nearestTimeIndex(view, Math.min(drag.from, drag.to)), hi: nearestTimeIndex(view, Math.max(drag.from, drag.to)) }
     : null
@@ -523,16 +537,6 @@ export function TimeChart({
             }}
           />
         </svg>
-      )}
-      {/* 缩放着的时候给一枚重置（原来 recharts 的 Brush 是拖两端把手，这里改成图上拖选 + 这枚按钮） */}
-      {zoomed && onZoom && (
-        <button
-          type="button"
-          onClick={() => onZoom(0, last)}
-          className="tap tap-y-6 absolute top-0 right-1 rounded-md border bg-card px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-        >
-          重置
-        </button>
       )}
       {hovered && !drag && (
         <div

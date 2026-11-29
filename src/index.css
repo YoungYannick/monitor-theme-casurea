@@ -768,6 +768,22 @@ input[type="checkbox"]:focus-visible {
 }
 .detail-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--muted-foreground) transparent; }
 .detail-scroll[data-detail-more] { mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent); }
+.detail-chart-grid {
+  container: detail-charts / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem 1rem;
+}
+.detail-chart-grid > * { flex: 1 1 100%; min-width: 0; }
+@container detail-charts (min-width: 37rem) {
+  .detail-chart-grid > * { flex-basis: calc((100% - 1rem) / 2); }
+}
+@container detail-charts (min-width: 61rem) {
+  .detail-chart-grid > * { flex-basis: calc((100% - 2rem) / 3); }
+  .detail-chart-grid:has(> :nth-child(4):last-child) > * { flex-basis: calc((100% - 1rem) / 2); }
+  /* 三列时将 CPU、内存、硬盘排在网络速率之前 */
+  .detail-chart-grid:has(> :nth-child(5)) > .resource-hardware { order: -1; }
+}
 [data-latency-scroll][data-more] { mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent); }
 .detail-scroll::-webkit-scrollbar { width: 5px; }
 .detail-scroll::-webkit-scrollbar-thumb { border-radius: 6px; background: var(--muted-foreground); }

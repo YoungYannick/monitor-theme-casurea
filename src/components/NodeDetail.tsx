@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Info } from "lucide-react"
 import { Popover } from "radix-ui"
 
-import { TimeChart } from "@/components/Chart"
+import { ChartZoomReset, TimeChart } from "@/components/Chart"
 import { LatencyCharts, type LatencyChartSelection } from "@/components/LatencyCharts"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -37,7 +37,7 @@ type HistoryData = { metrics: Point[]; ping: PingPoint[]; probes: Probes; loss?:
 // 时间范围那排按钮由 hub 的保留天数生成（见 @/lib/ranges）
 const TABS = [
   { key: "resources", label: "资源" },
-  { key: "latency", label: "网络延迟" },
+  { key: "latency", label: "网络" },
 ] as const
 
 const HISTORY_TTL = 60_000
@@ -46,11 +46,14 @@ const LIVE_WINDOW = 600
 /** 实时缓冲的缺测容差：垫底的历史是分钟桶，快照约 2 秒一推；超过它才当断点 */
 const LIVE_GAP_MS = 65_000
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function ResourceChart({ title, className, ...chart }: { title: string; className?: string } & React.ComponentProps<typeof TimeChart>) {
   return (
-    <div>
-      <h4 className="mb-2 text-xs font-medium text-muted-foreground">{title}</h4>
-      <div className="h-40 w-full text-muted-foreground">{children}</div>
+    <div className={className}>
+      <div className="relative mb-2 pr-9">
+        <h4 className="text-xs font-medium text-muted-foreground">{title}</h4>
+        <ChartZoomReset {...chart} />
+      </div>
+      <div className="h-40 w-full text-muted-foreground"><TimeChart {...chart} /></div>
     </div>
   )
 }
@@ -165,7 +168,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
   const [refreshing, setRefreshing] = useState(false)
   const reload = useRef<() => void>(() => {})
   // 缩放记时间戳，不记数组下标：刷新后窗口左端滑走一桶，仍看同一段时间
-  const [zoom, setZoom] = useState<[number, number] | null>(null)
+  const [latencyZoom, setLatencyZoom] = useState<Partial<Record<LatencyChartSelection["view"], [number, number] | null>>>({})
 
   useEffect(() => {
     // 实时档不发历史请求：资源数据走下面那个 live 采集，旧历史结果留着切回来时用
@@ -176,7 +179,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
     let attemptedAt = 0
     let controller: AbortController | null = null
     // oxlint-disable-next-line react/set-state-in-effect
-    setZoom(null)
+    setLatencyZoom({})
     // oxlint-disable-next-line react/set-state-in-effect
     setResourceZoom({})
     // oxlint-disable-next-line react/set-state-in-effect
@@ -258,10 +261,10 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
       .then((next) => {
         if (!active) return
         const floor = Date.now() / 1_000 - LIVE_WINDOW - 60
-        // 同一时间戳以快照攒的点为准（seed 在前、rows 在后，Map 留后者）
         setLiveRows((rows) => {
+          // 同一时间戳优先使用已收到的实时快照
           const merged = new Map<number, Point>()
-          for (const p of [...next.metrics.filter((p) => p.ts >= floor), ...rows]) merged.set(p.ts, p)
+          for (const p of [...next.metrics, ...rows]) if (p.ts >= floor) merged.set(p.ts, p)
           return [...merged.values()].sort((a, b) => a.ts - b.ts)
         })
         setLiveSeeded(true)
@@ -375,7 +378,10 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
     return [...rows.values()].sort((a, b) => a.ts - b.ts)
   }, [pingSeries])
 
-  const zoomIndices = timeRangeIndices(pingRows, zoom)
+  const latencyView = latencySelection.view
+  const zoomIndices = timeRangeIndices(pingRows, latencyZoom[latencyView] ?? null)
+  const changeLatencyZoom = (range: [number, number] | null) =>
+    setLatencyZoom((previous) => ({ ...previous, [latencyView]: range }))
 
   // 每张资源图各记一段拖选（时间戳）：live 追加或刷新后仍看同一段时间，
   // 选区滑出窗口就回 null（全图）
@@ -392,117 +398,116 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
     }
   }
 
-  // 资源页签的六张卡（实时与历史档共用）：Swap 并进内存那张图；每张可拖选细看
+  // 桌面将硬盘与 CPU、内存同排，网络速率排在第二行左侧
   const resourceCharts = (
-    <div className="grid grid-cols-1 gap-y-5 sm:grid-cols-2 sm:gap-x-4">
+    <>
       {missingHistory && (
-        <p className="text-xs text-muted-foreground sm:col-span-2">
+        <p className="mb-5 text-xs text-muted-foreground">
           当前 Hub 或这段历史未提供 {missingHistory} 数据
         </p>
       )}
-      <Panel title="CPU">
-        <TimeChart
-          rows={metricRows}
-          series={[{ key: "cpu", name: "CPU", color: "var(--chart-1)", area: true }]}
-          hours={drawHours}
-          step={stepMs}
-          top={tops.cpu}
-          unit="%"
-          format={(v) => `${v.toFixed(1)}%`}
-          label="CPU 使用率走势"
-          {...chartZoom("cpu")}
-        />
-      </Panel>
+    <div className="detail-chart-grid">
+      <ResourceChart title="CPU" className="resource-hardware"
+        rows={metricRows}
+        series={[{ key: "cpu", name: "CPU", color: "var(--chart-1)", area: true }]}
+        hours={drawHours}
+        step={stepMs}
+        top={tops.cpu}
+        unit="%"
+        format={(v) => `${v.toFixed(1)}%`}
+        label="CPU 使用率走势"
+        {...chartZoom("cpu")}
+      />
 
       {/* 轴顶是机器的内存（盖不住时走整齐刻度），所以内存那条线的高度就是占用的比例；
           Swap 是同一条轴上的第二条线，量纲相同、容量写在标题里 */}
-      <Panel
+      <ResourceChart
         title={`内存 · ${bytes(node.mem_total)}${node.swap_total > 0 ? ` · Swap ${bytes(node.swap_total)}` : ""}`}
-      >
-        <TimeChart
-          rows={metricRows}
-          series={[
-            { key: "mem_used", name: "内存", color: "var(--chart-2)", area: true },
-            ...(available.swap_used ? [{ key: "swap_used", name: "Swap", color: "var(--chart-5)" }] : []),
-          ]}
-          hours={drawHours}
-          step={stepMs}
-          top={tops.memory}
-          yFormat={axisBytes}
-          format={(v) => bytes(v)}
-          label="内存 / Swap 使用量走势"
-          {...chartZoom("memory")}
-        />
-      </Panel>
+        className="resource-hardware"
+        rows={metricRows}
+        series={[
+          { key: "mem_used", name: "内存", color: "var(--chart-2)", area: true },
+          ...(available.swap_used ? [{ key: "swap_used", name: "Swap", color: "var(--chart-5)" }] : []),
+        ]}
+        hours={drawHours}
+        step={stepMs}
+        top={tops.memory}
+        yFormat={axisBytes}
+        format={(v) => bytes(v)}
+        label="内存 / Swap 使用量走势"
+        {...chartZoom("memory")}
+      />
 
       {/* 速率没有容量可言，与 CPU 一样爬阶梯而不是钉在容量上 */}
-      <Panel title="网络速率">
-        <TimeChart
+      <ResourceChart title="网络速率"
+        rows={metricRows}
+        series={[
+          { key: "net_rx", name: "下行", color: "var(--chart-5)" },
+          { key: "net_tx", name: "上行", color: "var(--chart-1)" },
+        ]}
+        hours={drawHours}
+        step={stepMs}
+        top={tops.rate}
+        unit="/s"
+        yFormat={axisBytes}
+        format={(v) => rate(v)}
+        label="网络速率走势"
+        {...chartZoom("rate")}
+      />
+
+      <ResourceChart title={`硬盘 · ${bytes(node.disk_total)}`} className="resource-hardware"
+        rows={metricRows}
+        series={[{ key: "disk_used", name: "硬盘", color: "var(--chart-2)", area: true }]}
+        hours={drawHours}
+        step={stepMs}
+        top={tops.disk > node.disk_total ? axisTop(tops.disk, 1024, 1024) : node.disk_total}
+        yFormat={axisBytes}
+        format={(v) => bytes(v)}
+        label="硬盘使用量走势"
+        {...chartZoom("disk")}
+      />
+
+      {(available.tcp || available.udp) && (
+        <ResourceChart title="连接数 · TCP / UDP"
           rows={metricRows}
           series={[
-            { key: "net_rx", name: "下行", color: "var(--chart-5)" },
-            { key: "net_tx", name: "上行", color: "var(--chart-1)" },
+            ...(available.tcp ? [{ key: "tcp", name: "TCP", color: "var(--chart-1)" }] : []),
+            ...(available.udp ? [{ key: "udp", name: "UDP", color: "var(--chart-4)" }] : []),
           ]}
           hours={drawHours}
           step={stepMs}
-          top={tops.rate}
-          unit="/s"
-          yFormat={axisBytes}
-          format={(v) => rate(v)}
-          label="网络速率走势"
-          {...chartZoom("rate")}
+          top={tops.connections}
+          yFormat={String}
+          format={String}
+          label="TCP / UDP 连接数走势"
+          {...chartZoom("connections")}
         />
-      </Panel>
-
-      <Panel title={`硬盘 · ${bytes(node.disk_total)}`}>
-        <TimeChart
-          rows={metricRows}
-          series={[{ key: "disk_used", name: "硬盘", color: "var(--chart-2)", area: true }]}
-          hours={drawHours}
-          step={stepMs}
-          top={tops.disk > node.disk_total ? axisTop(tops.disk, 1024, 1024) : node.disk_total}
-          yFormat={axisBytes}
-          format={(v) => bytes(v)}
-          label="硬盘使用量走势"
-          {...chartZoom("disk")}
-        />
-      </Panel>
-
-      {(available.tcp || available.udp) && (
-        <Panel title="连接数 · TCP / UDP">
-          <TimeChart
-            rows={metricRows}
-            series={[
-              ...(available.tcp ? [{ key: "tcp", name: "TCP", color: "var(--chart-1)" }] : []),
-              ...(available.udp ? [{ key: "udp", name: "UDP", color: "var(--chart-4)" }] : []),
-            ]}
-            hours={drawHours}
-            step={stepMs}
-            top={tops.connections}
-            yFormat={String}
-            format={String}
-            label="TCP / UDP 连接数走势"
-            {...chartZoom("connections")}
-          />
-        </Panel>
       )}
 
       {available.procs && (
-        <Panel title="进程数">
-          <TimeChart
-            rows={metricRows}
-            series={[{ key: "procs", name: "进程", color: "var(--chart-3)", area: true }]}
-            hours={drawHours}
-            step={stepMs}
-            top={tops.procs}
-            yFormat={String}
-            format={String}
-            label="进程数走势"
-            {...chartZoom("procs")}
-          />
-        </Panel>
+        <ResourceChart title="进程数"
+          rows={metricRows}
+          series={[{ key: "procs", name: "进程", color: "var(--chart-3)", area: true }]}
+          hours={drawHours}
+          step={stepMs}
+          top={tops.procs}
+          yFormat={String}
+          format={String}
+          label="进程数走势"
+          {...chartZoom("procs")}
+        />
       )}
     </div>
+    </>
+  )
+
+  const updateStatus = (updatedAt > 0 || refreshing || waiting) && (
+    <p role="status" className="tnum ml-auto shrink-0 text-right text-[11px] text-muted-foreground">
+      {waiting ? "正在加载所选时间范围…" : <>
+        {updatedAt > 0 && <span title={new Date(updatedAt).toLocaleString("zh-CN")}>{isLive ? "实时更新于" : "历史更新于"} {new Date(updatedAt).toLocaleTimeString("zh-CN")}</span>}
+        {!isLive && refreshing && <span>{updatedAt > 0 ? " · " : ""}刷新中…</span>}
+      </>}
+    </p>
   )
 
   return (
@@ -549,7 +554,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
 
       <div className={embedded ? "space-y-2" : "space-y-2 border-t pt-4"}>
         {!embedded && (
-        <div className="flex gap-1">
+        <div className="flex items-center gap-1">
           {TABS.map((t) => (
             <Tab key={t.key} active={tab === t.key} onClick={() => {
               setLastHeight(charts.current?.offsetHeight ?? 0)
@@ -558,25 +563,29 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
               {t.label}
             </Tab>
           ))}
+          {updateStatus}
         </div>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex gap-1">
-            {/* 资源页签的默认档：快照 + 最近十分钟垫底 */}
-            {tab === "resources" && (
-              <Tab key="live" active={resourceRange === "live"} onClick={() => setResourceRange("live")}>
-                实时
-              </Tab>
-            )}
-            {RANGES.map((r) => (
-              <Tab
-                key={r.hours}
-                active={tab === "latency" ? latencyRange === r.hours : resourceRange === r.hours}
-                onClick={() => (tab === "latency" ? setLatencyRange(r.hours) : setResourceRange(r.hours))}
-              >
-                {r.label}
-              </Tab>
-            ))}
+          <div className={embedded ? "flex w-full min-w-0 items-center gap-2" : "contents"}>
+            <div className="flex min-w-0 flex-wrap gap-1">
+              {/* 资源页签的默认档：快照 + 最近十分钟垫底 */}
+              {tab === "resources" && (
+                <Tab key="live" active={resourceRange === "live"} onClick={() => setResourceRange("live")}>
+                  实时
+                </Tab>
+              )}
+              {RANGES.map((r) => (
+                <Tab
+                  key={r.hours}
+                  active={tab === "latency" ? latencyRange === r.hours : resourceRange === r.hours}
+                  onClick={() => (tab === "latency" ? setLatencyRange(r.hours) : setResourceRange(r.hours))}
+                >
+                  {r.label}
+                </Tab>
+              ))}
+            </div>
+            {embedded && updateStatus}
           </div>
           {tab === "latency" && (<>
             <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
@@ -610,7 +619,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
           {/* 备注在紧凑展开行的右端：桌面并排，手机收成一枚小图标 + 浮层
               整页详情不挂这条入口（那页已整串摊开，免得出现两遍） */}
           {embedded && (cardChips.length > 0 || onOpenDetail) && (
-            <span className="ml-auto flex w-full min-w-0 items-center justify-end gap-x-4 gap-y-1 sm:w-auto sm:flex-1">
+            <span className="ml-auto flex min-w-0 items-center justify-end gap-x-4 gap-y-1 sm:flex-1">
               {cardChips.length > 0 && (
                 <>
                   <span data-note-strip className="hidden min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden sm:flex">
@@ -663,14 +672,6 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
             </span>
           )}
         </div>
-        {(updatedAt > 0 || refreshing || waiting) && (
-          <p className="text-[11px] text-muted-foreground" role="status">
-            {waiting ? "正在加载所选时间范围…" : <>
-              {updatedAt > 0 && <span title={new Date(updatedAt).toLocaleString("zh-CN")}>{isLive ? "实时更新于" : "历史更新于"} {new Date(updatedAt).toLocaleTimeString("zh-CN")}</span>}
-              {!isLive && refreshing && <span>{updatedAt > 0 ? " · " : ""}刷新中…</span>}
-            </>}
-          </p>
-        )}
         {failed && updatedAt > 0 && (
           <p className="text-xs text-destructive" role="alert">
             刷新失败：{failed}；当前保留上次结果<button className="ml-1 underline" onClick={() => reload.current()}>重试</button>
@@ -702,7 +703,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
                 smoothLines={smoothLines}
                 from={zoomIndices?.[0] ?? 0}
                 to={zoomIndices?.[1] ?? pingRows.length - 1}
-                onZoom={(from, to) => setZoom(from === 0 && to === pingRows.length - 1 ? null : [pingRows[from].ts, pingRows[to].ts])}
+                onZoom={(from, to) => changeLatencyZoom(from === 0 && to === pingRows.length - 1 ? null : [pingRows[from].ts, pingRows[to].ts])}
               />
             )
           ) : drawLive ? (
