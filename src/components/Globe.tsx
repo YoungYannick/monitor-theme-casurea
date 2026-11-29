@@ -345,11 +345,20 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
   // 滚出视口就别再转了：列表很长时它一直在屏幕外空转，白烧 CPU
   useEffect(() => {
     const el = host.current
-    if (!el || typeof IntersectionObserver !== "function") return
-    const io = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { rootMargin: "120px" })
+    if (!el || !pageVisible || typeof IntersectionObserver !== "function") return
+    // 展开时可能同时收到折叠和展开两次通知 以当前画布位置为准，避免停在旧的不可见状态
+    const margin = 120
+    const sync = () => {
+      const rect = el.getBoundingClientRect()
+      setInView(rect.width > 0 && rect.height > 0
+        && rect.bottom >= -margin && rect.top <= window.innerHeight + margin
+        && rect.right >= -margin && rect.left <= window.innerWidth + margin)
+    }
+    const io = new IntersectionObserver(sync, { rootMargin: `${margin}px` })
+    sync()
     io.observe(el)
     return () => io.disconnect()
-  }, [])
+  }, [pageVisible, rotating])
 
   const located = pinned && region !== null
   const rotationOn = rotating && !located
@@ -591,7 +600,11 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
     cancelMotion()
     const next = !rotationOn
     setRotating(next)
-    if (next) setPinned(false)
+    if (next) {
+      setPinned(false)
+      setHoveredKey(null)
+      setFocusedKey(null)
+    }
     saveMapPreference(MAP_SPIN_KEY, next ? "1" : "0")
   }
 
