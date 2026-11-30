@@ -10,7 +10,7 @@ import { Meter } from "@/components/Meter"
 import { TextHighlight } from "@/components/TextHighlight"
 import { WideCard } from "@/components/WideCard"
 import type { Node } from "@/lib/api"
-import { cycleLabel, FOREVER, bytes, daysUntil, money, offlineSeconds, pair, percent, rate, uptime } from "@/lib/format"
+import { cycleLabel, FOREVER, bytes, daysUntil, money, offlineSeconds, pair, percent, rate, trafficBytes, trafficFoot, uptime } from "@/lib/format"
 import { remarkChips, type RemarkChip } from "@/lib/notes"
 import { remarksOnCards, type RemarkPlacement } from "@/lib/site-settings"
 
@@ -143,14 +143,6 @@ function Stat({ icon: Icon, children }: {
   )
 }
 
-// Traffic uses the plan's own counting rule, so the bar matches the quota the
-// node is billed against.
-function trafficFoot(node: Node) {
-  return node.traffic_limit > 0
-    ? pair(monthUsage(node), node.traffic_limit)
-    : `${bytes(monthUsage(node))} / ${FOREVER}`
-}
-
 /**
  * 备注小卡片：**私有那几枚带锁 + 描边**（仅自己可见），公有那几枚实心 `secondary`
  * 卡片（详细档标题行、经典/延迟的浮层）与整页详情、紧凑展开行共用这一套——写法只有一处，
@@ -249,7 +241,7 @@ export function NodeCard({ node, onOpen, onWarm, latencyLines, cardStyle, remark
     <div data-net="row" className="tnum mt-3 flex items-center justify-between gap-2 border-t pt-2.5 text-xs">
       <span className="truncate">{m ? `↓ ${rate(m.net_rx)} ↑ ${rate(m.net_tx)}` : "—"}</span>
       <span className="truncate text-muted-foreground">
-        {`↓ ${bytes(node.total_rx)} ↑ ${bytes(node.total_tx)}`}
+        {`↓ ${trafficBytes(node.total_rx, node.traffic_base)} ↑ ${trafficBytes(node.total_tx, node.traffic_base)}`}
       </span>
     </div>
   )
@@ -263,8 +255,8 @@ export function NodeCard({ node, onOpen, onWarm, latencyLines, cardStyle, remark
       <span>
         <span className="text-muted-foreground">↑</span> {m ? rate(m.net_tx) : "—"}
       </span>
-      <span className="text-muted-foreground">↓ {bytes(node.total_rx)}</span>
-      <span className="text-muted-foreground">↑ {bytes(node.total_tx)}</span>
+      <span className="text-muted-foreground">↓ {trafficBytes(node.total_rx, node.traffic_base)}</span>
+      <span className="text-muted-foreground">↑ {trafficBytes(node.total_tx, node.traffic_base)}</span>
     </div>
   )
 
@@ -452,8 +444,8 @@ export function NodeCard({ node, onOpen, onWarm, latencyLines, cardStyle, remark
                   <Stat icon={ArrowUp}>{m ? rate(m.net_tx) : "—"}</Stat>
                 </InfoBox>
                 <InfoBox>
-                  <Stat icon={ArrowDown}>{bytes(node.total_rx)}</Stat>
-                  <Stat icon={ArrowUp}>{bytes(node.total_tx)}</Stat>
+                  <Stat icon={ArrowDown}>{trafficBytes(node.total_rx, node.traffic_base)}</Stat>
+                  <Stat icon={ArrowUp}>{trafficBytes(node.total_tx, node.traffic_base)}</Stat>
                 </InfoBox>
                 <InfoBox>
                   <Stat icon={CalendarClock}>{expiryText(node) ?? "无期限"}</Stat>

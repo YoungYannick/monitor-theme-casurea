@@ -7,7 +7,7 @@ import { TextHighlight } from "@/components/TextHighlight"
 import { useAnimatedPresence } from "@/lib/use-animated-presence"
 import type { Node } from "@/lib/api"
 import type { RemarkPlacement } from "@/lib/site-settings"
-import { FOREVER, cycleLabel, bytes, daysUntil, money, osName, pair, percent, rate } from "@/lib/format"
+import { FOREVER, cycleLabel, daysUntil, money, osName, percent, rate, trafficFoot } from "@/lib/format"
 
 /**
  * 「紧凑」形态：一行一台机器的表格，同样高度排得下两三倍的机器
@@ -169,7 +169,7 @@ function Row({ node, span, disclosure, onToggle, onOpenDetail, onWarm, historyDa
   const mem = m ? percent(m.mem_used, m.mem_total) : null
   const disk = m ? percent(m.disk_used, m.disk_total) : null
   const used = monthUsage(node)
-  const trafficText = node.traffic_limit > 0 ? pair(used, node.traffic_limit) : `${bytes(used)} / ${FOREVER}`
+  const trafficText = trafficFoot(node, used)
   const traffic = node.traffic_limit > 0 ? percent(used, node.traffic_limit) : null
   const expiry = expiryShort(node)
   // 已部署但掉线：整行挂离线标记（未接入的不算，见 index.css 的 .offline-row）

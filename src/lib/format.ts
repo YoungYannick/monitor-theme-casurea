@@ -1,8 +1,8 @@
-import type { Node } from "./api.ts"
+import type { Node, TrafficBase } from "./api.ts"
 
 const UNITS = ["B", "KB", "MB", "GB", "TB", "PB"]
 
-const unitOf = (n: number) => Math.min(Math.floor(Math.log(n) / Math.log(1024)), UNITS.length - 1)
+const unitOf = (n: number, base: TrafficBase = 1024) => Math.min(Math.floor(Math.log(n) / Math.log(base)), UNITS.length - 1)
 
 /**
  * 1024-based, as VPS dashboards and `df` report bytes, but labelled MB/GB the way
@@ -14,19 +14,28 @@ const unitOf = (n: number) => Math.min(Math.floor(Math.log(n) / Math.log(1024)),
  * recovers them through pair() below.
  */
 export function bytes(n: number, digits?: number): string {
+  return formatBytes(n, 1024, digits)
+}
+
+/** 单节点流量按商家进制显示 旧版缺少该字段，沿用 1024 */
+export function trafficBytes(n: number, base: TrafficBase = 1024): string {
+  return formatBytes(n, base)
+}
+
+function formatBytes(n: number, base: TrafficBase, digits?: number): string {
   // `< 1` rather than `< 0`: a fraction of a byte puts `unitOf` at -1 and prints
   // "512 undefined". 非有限值同理（`bytes(Infinity)` 曾印「Infinity PB」）——
   // 这类值只可能来自坏样本（agent 报了个溢出数），当 0 比印一串天文数字有用
   if (!Number.isFinite(n) || n < 1) return "0 B"
-  let i = unitOf(n)
-  let v = n / 1024 ** i
+  let i = unitOf(n, base)
+  let v = n / base ** i
   const places = () => (i === 0 ? 0 : (digits ?? (v >= 100 ? 0 : v >= 10 ? 1 : 2)))
   // 四舍五入之后可能正好顶到 1024（1023.6 B → 「1024 B」、1048575 B → 「1024 KB」）：
   // 数值与单位对不上，读起来是个坏数 顶到就升一档重算；PB 是最后一档，原地印
   // （rate() 早就有这条进位规则，bytes / axisBytes 是后补的 —— 2026-11-06）
-  if (Number(v.toFixed(places())) >= 1024 && i < UNITS.length - 1) {
+  if (Number(v.toFixed(places())) >= base && i < UNITS.length - 1) {
     i += 1
-    v = n / 1024 ** i
+    v = n / base ** i
   }
   // 与 rate() 同一条：PB 是最后一档，再往上是天文数字（`bytes(1e30)` 会印
   // 「888178419700125 PB」），夹在 999 —— 卡片上那一格放不下一串十五位数
@@ -40,14 +49,14 @@ export function bytes(n: number, digits?: number): string {
  * the four-column grid provides, where separate units require 132px. A pair
  * spanning two units has nothing to save and falls back to bytes().
  */
-export function pair(used: number, total: number): string {
+export function pair(used: number, total: number, base: TrafficBase = 1024): string {
   // 非有限值/负数一律当 0：`bytes(Infinity)` 会印「Infinity PB」、负值会让 `unitOf` 给出
   // 越界档位 这两个入口在调用方看起来都是「一个合法的 number」，不能指望它们自己过滤
   const u0 = Number.isFinite(used) && used > 0 ? used : 0
   const t0 = Number.isFinite(total) && total > 0 ? total : 0
-  const unit = u0 > 0 && t0 > 0 && unitOf(u0) === unitOf(t0) ? unitOf(t0) : -1
+  const unit = u0 > 0 && t0 > 0 && unitOf(u0, base) === unitOf(t0, base) ? unitOf(t0, base) : -1
   if (unit >= 0) {
-    const f = (n: number, power: number) => (n / 1024 ** power).toFixed(power === 0 ? 0 : 2)
+    const f = (n: number, power: number) => (n / base ** power).toFixed(power === 0 ? 0 : 2)
     // ★两侧都要判（2026-11-07 二审）：只判 total 时「用超套餐但没超太多」那一小段会印出
     //   「1024 / 1023 B」—— 左边四舍五入顶到 1024、单位却还是小的一档used 先顶到就一起升档，
     //   升档后 used 仍 ≥1024 是真的超额（30 GB 套餐用了 102 GB），那时印 100+ 是正确读数
@@ -60,8 +69,8 @@ export function pair(used: number, total: number): string {
       let power = unit
       // 至多升一档就够了（1023.999 B → 1.00 KB）；若那一档还是 ≥1024（真的超额），
       // 继续升到顶档为止，最后夹 999（与 bytes 同一条夹子）
-      while (power < top && Number(f(n, power)) >= 1024) power += 1
-      const value = n / 1024 ** power
+      while (power < top && Number(f(n, power)) >= base) power += 1
+      const value = n / base ** power
       if (power >= top) return `${Math.min(value, 999).toFixed(2)} ${UNITS[top]}`
       return `${f(n, power)} ${UNITS[power]}`
     }
@@ -74,7 +83,7 @@ export function pair(used: number, total: number): string {
     if (lu === ru) return `${left.slice(0, left.lastIndexOf(" "))} / ${right.slice(0, right.lastIndexOf(" "))} ${lu}`
     return `${left} / ${right}`
   }
-  return `${bytes(u0)} / ${bytes(t0)}`
+  return `${formatBytes(u0, base)} / ${formatBytes(t0, base)}`
 }
 
 /**
@@ -451,4 +460,10 @@ export function monthUsage(node: Node): number {
     default:
       return rx + tx
   }
+}
+
+export function trafficFoot(node: Node, used = monthUsage(node)): string {
+  return node.traffic_limit > 0
+    ? pair(used, node.traffic_limit, node.traffic_base)
+    : `${trafficBytes(used, node.traffic_base)} / ${FOREVER}`
 }

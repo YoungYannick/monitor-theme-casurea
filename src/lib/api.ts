@@ -24,6 +24,8 @@ export type Metrics = {
   procs?: number | null
 }
 
+export type TrafficBase = 1000 | 1024
+
 export type Node = {
   id: number
   name: string
@@ -60,6 +62,8 @@ export type Node = {
   /** 按 hub 日历算的距 `expires_at` 天数，过期为负；没有日期是 null 老 hub 没有这个键 */
   expires_in?: number | null
   traffic_limit: number
+  /** Hub 1.6.0 起提供的商家流量进制，旧版按 1024 显示 */
+  traffic_base?: TrafficBase
   traffic_mode: string
   traffic_reset_day: number
   total_rx: number
@@ -166,6 +170,7 @@ export function safeNodes(nodes: unknown): Node[] {
       if (!number(safe[key])) safe[key] = 0
     }
     if (safe.month_used !== undefined && !number(safe.month_used)) delete safe.month_used
+    if (safe.traffic_base !== 1000 && safe.traffic_base !== 1024) delete safe.traffic_base
     if (safe.last_seen_ago !== undefined && safe.last_seen_ago !== null && !number(safe.last_seen_ago)) delete safe.last_seen_ago
     if (typeof safe.expires_in !== "number" || !Number.isFinite(safe.expires_in)) delete safe.expires_in
     if (typeof safe.expires_at !== "string") safe.expires_at = null

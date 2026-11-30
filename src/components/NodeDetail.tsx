@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Country, deployed, RemarkChips } from "@/components/NodeCard"
 import { api, type Node } from "@/lib/api"
 import {
-  axisBytes, axisTop, bytes, cycleLabel, cpuName, despike, money, offlineSeconds, osName, rate, uptime,
+  axisBytes, axisTop, bytes, cycleLabel, cpuName, despike, money, offlineSeconds, osName, rate, trafficBytes, uptime,
 } from "@/lib/format"
 import { hasDetailRemarks, remarkChips } from "@/lib/notes"
 import { latencyLineOptions, latencyStyleFromOptions, remarksOnCards, type RemarkPlacement } from "@/lib/site-settings"
@@ -539,7 +539,7 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
           label="架构"
           value={[node.arch, node.virt !== "none" ? node.virt : ""].filter(Boolean).join(" · ")}
         />
-        <Fact label="今日流量" value={`↓ ${bytes(node.day_rx)} · ↑ ${bytes(node.day_tx)}`} />
+        <Fact label="今日流量" value={`↓ ${trafficBytes(node.day_rx, node.traffic_base)} · ↑ ${trafficBytes(node.day_tx, node.traffic_base)}`} />
         <Fact label="续费" value={renewalFor(node)} />
       </dl>
 
