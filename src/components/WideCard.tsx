@@ -2,6 +2,7 @@ import { Tooltip } from "radix-ui"
 import { Card } from "@/components/ui/card"
 import { Country, OfflineMark, RemarkChips, deployed, monthUsage } from "@/components/NodeCard"
 import { InfoTooltip } from "@/components/InfoTooltip"
+import { NodeOsIcon } from "@/components/NodeOsIcon"
 import { TextHighlight } from "@/components/TextHighlight"
 import type { Node } from "@/lib/api"
 import { cycleLabel, bytes, daysUntil, money, osName, pair, percent, rate, trafficBytes, trafficFoot, uptime } from "@/lib/format"
@@ -94,6 +95,7 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
       <div className="flex min-w-0 items-center gap-2">
         <Country node={node} />
         <h3 className="min-w-0 flex-1 truncate font-semibold leading-5"><TextHighlight text={node.name} terms={terms} /></h3>
+        <NodeOsIcon node={node} />
       </div>
 
       {/* ② 系统 · 运行时间一行灰字 */}

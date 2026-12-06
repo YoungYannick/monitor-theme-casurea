@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { LatencyPanel } from "@/components/Latency"
 import { Meter } from "@/components/Meter"
+import { NodeOsIcon } from "@/components/NodeOsIcon"
 import { TextHighlight } from "@/components/TextHighlight"
 import { WideCard } from "@/components/WideCard"
 import type { Node } from "@/lib/api"
@@ -315,7 +316,7 @@ export function NodeCard({ node, onOpen, onWarm, latencyLines, cardStyle, remark
             {titlePeek && (
               <span
                 data-remark-panel
-                className="absolute right-0 top-5 z-20 flex w-max max-w-[18rem] flex-wrap justify-end gap-1 rounded-md border bg-popover px-2 py-1.5 shadow-md"
+                className="absolute -right-6 top-5 z-20 flex w-max max-w-[18rem] flex-wrap justify-end gap-1 rounded-md border bg-popover px-2 py-1.5 shadow-md"
               >
                 <RemarkChips chips={chips} />
               </span>
@@ -377,6 +378,9 @@ export function NodeCard({ node, onOpen, onWarm, latencyLines, cardStyle, remark
             )}
           </span>
         )}
+        {/* 系统图标占标题行最右：经典/延迟贴在 ⓘ 右侧；简约与无备注的详细档自带 ml-auto
+            推到最右；有备注的详细档由备注格 grow basis-0 吃满剩余空间，图标自然落在备注右侧 */}
+        <NodeOsIcon node={node} className={detailed || plain ? "ml-auto" : ""} />
       </div>
 
       {/* One layout for both states: a disconnected node still knows its

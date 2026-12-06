@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUpDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { InfoTooltip } from "@/components/InfoTooltip"
+import { NodeOsIcon } from "@/components/NodeOsIcon"
 import { useContentTransition } from "@/lib/use-content-transition"
 import { Country, RemarkChips } from "@/components/NodeCard"
 import type { Node } from "@/lib/api"
@@ -111,7 +112,7 @@ function nodeInfo(node: Node): ReactNode {
     const city = region.city && region.city !== country ? ` · ${region.city}` : ""
     specs.push(["地区", <span key="region" className="inline-flex min-w-0 items-center gap-1.5"><Country node={node} /><span className="truncate">{country}{city}</span></span>])
   }
-  if (node.os) specs.push(["系统", node.virt && node.virt !== "physical" ? `${osName(node.os)} · ${node.virt}` : osName(node.os)])
+  if (node.os) specs.push(["系统", <span key="os" className="inline-flex min-w-0 items-center gap-1.5"><NodeOsIcon node={node} /><span>{node.virt && node.virt !== "physical" ? `${osName(node.os)} · ${node.virt}` : osName(node.os)}</span></span>])
   if (node.kernel || node.arch) specs.push(["内核", [node.kernel, node.arch].filter(Boolean).join(" ")])
   if (node.cpu_cores > 0 || node.cpu_name) specs.push(["CPU", [node.cpu_name ? cpuName(node.cpu_name) : "", node.cpu_cores > 0 ? `${node.cpu_cores} 核` : ""].filter(Boolean).join(" · ")])
   if (node.mem_total > 0) specs.push(["内存", bytes(node.mem_total)])

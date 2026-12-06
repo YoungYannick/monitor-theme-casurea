@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { Info } from "lucide-react"
 import { Popover } from "radix-ui"
@@ -8,6 +8,7 @@ import { LatencyCharts, type LatencyChartSelection } from "@/components/LatencyC
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Country, deployed, RemarkChips } from "@/components/NodeCard"
+import { NodeOsIcon } from "@/components/NodeOsIcon"
 import { api, type Node } from "@/lib/api"
 import {
   axisBytes, axisTop, bytes, cycleLabel, cpuName, despike, money, offlineSeconds, osName, rate, trafficBytes, uptime,
@@ -97,7 +98,7 @@ function renewalFor(node: Node): string | null {
   return until ? `${pay} · ${until}` : pay
 }
 
-function Fact({ label, value }: { label: string; value?: string | number | null }) {
+function Fact({ label, value }: { label: string; value?: ReactNode }) {
   if (value === null || value === undefined || value === "") return null
   return (
     <div className="min-w-0">
@@ -126,6 +127,8 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
   const detailChips = hasDetailRemarks(node, remarkPlacement ?? "both") ? chips : []
   // 名称行那枚状态徽章（在线/离线 + 时长）；从未接入时为 null
   const status = onlineStatus(node)
+  // 规格「系统」那格的文字（osName · 内核），空则整格不渲染
+  const osText = [osName(node.os), node.kernel].filter(Boolean).join(" · ")
   const [peekOpen, setPeekOpen] = useState(false)
   // 触屏点开与鼠标悬浮分开记：滚动关闭只对触屏生效
   const peekSource = useRef<"mouse" | "touch">("touch")
@@ -529,7 +532,15 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
       </div>
 
       <dl className="grid gap-x-6 gap-y-3 md:grid-cols-2 lg:grid-cols-3">
-        <Fact label="系统" value={[osName(node.os), node.kernel].filter(Boolean).join(" · ")} />
+        <Fact
+          label="系统"
+          value={osText ? (
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <NodeOsIcon node={node} />
+              <span className="truncate">{osText}</span>
+            </span>
+          ) : null}
+        />
         <Fact
           label="CPU"
           value={node.cpu_name ? `${cpuName(node.cpu_name)} × ${node.cpu_cores}` : `${node.cpu_cores} 核`}
