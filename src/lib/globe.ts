@@ -4,7 +4,7 @@
  * 基向量（省掉每点每帧的三角函数），边缘裁剪在向量上做球面插值
  * 不变量：极角超过阈值（`LIMB_K`）的点不画，背面的点直接丢、跨过边缘的线段裁到边缘上
  */
-import { CITY_HINTS, COUNTRY_CITY_FALLBACK, COUNTRY_LL, COUNTRY_NAMES, type Ring } from "./world.ts"
+import { CITY_HINTS, COUNTRY_CITY_FALLBACK, COUNTRY_LL, COUNTRY_NAMES } from "./world.ts"
 import type { Node } from "@/lib/api"
 
 /** 画布与圆盘 上游 SVG 的 `viewBox="0 0 460 240"` 就是这几个数，改它们等于换一套构图 */
@@ -91,7 +91,7 @@ export type Camera = {
    * 地平线上从 a 到 b 的中间点（按方位角插值，`stepDeg` 是最大步长）
    *
    * `fromAz`/`toAz` 给定时用它俩当起止方位角（收口那条弧要**按顶点顺序展开**的角，
-   * 不是两点各自的方位角，见 `landPaths`）；不给就按 a、b 自己算（取近路）
+   * 不是两点各自的方位角）；不给就按 a、b 自己算（取近路）
    */
   arc(a: Pt, b: Pt, stepDeg?: number, fromAz?: number, toAz?: number): Pt[]
   /** 屏幕点在球面上的经纬度（正交投影的逆解）收口判「弧在陆地里面还是外面」用 */
@@ -191,251 +191,8 @@ export function camera(lon0: number, lat0: number, view: GlobeView = VIEW): Came
   }
 }
 
-/**
- * 岸线的预计算形式：所有点先落成单位向量，摊在一个 Float64Array 里
- * （`vec[3i], vec[3i+1], vec[3i+2]`），环与环之间用 `offsets` 分隔
- * 抽稀在这里做掉，于是每帧只读不算
- */
-export type Prepared = { vec: Float64Array; offsets: Int32Array; rings: Ring[] }
-
-/**
- * ★这里不做抽稀：这套岸线本身已经很稀疏（79 环、1483 点，平均 0.3°/点），再砍会抹掉真实
- * 形状真要省成本该换更粗的岸线数据，而不是在这套上做减法
- */
-export function prepareRings(rings: Ring[]): Prepared {
-  const kept: Ring[] = []
-  let total = 0
-  for (const raw of rings) {
-    if (!raw || raw.length < 3) continue
-    kept.push(raw)
-    total += raw.length
-  }
-  const vec = new Float64Array(total * 3)
-  const offsets = new Int32Array(kept.length + 1)
-  let w = 0
-  kept.forEach((ring, r) => {
-    offsets[r] = w
-    for (const [lon, lat] of ring) {
-      const l = (lon * Math.PI) / 180
-      const p = (lat * Math.PI) / 180
-      const cp = Math.cos(p)
-      vec[w * 3] = cp * Math.sin(l)
-      vec[w * 3 + 1] = Math.sin(p)
-      vec[w * 3 + 2] = cp * Math.cos(l)
-      w += 1
-    }
-  })
-  offsets[kept.length] = w
-  return { vec, offsets, rings: kept }
-}
-
 /** SVG 路径要的小数位：一位小数，和上游一样（半像素以内，够圆滑也够短） */
 const f1 = (n: number) => n.toFixed(1)
-
-/**
- * 收口策略默认 `limb`：从段尾沿地平线走回段首、方向取「弧落在陆地里面」的那一边
- * `walk` 是旧做法，只留给反向自测（`GLOBE_CLOSE=walk`）
- */
-const CLOSE_MODE: "limb" | "walk" = (() => {
-  const g = globalThis as { process?: { env?: Record<string, string | undefined> } }
-  return g.process?.env?.GLOBE_CLOSE === "walk" ? "walk" : "limb"
-})()
-
-/**
- * 一次投影出全部海岸线，返回给 `<path d>` 的两份串：`fill` 每段闭合（填充要）、
- * `stroke` 不闭合（描边要）
- *
- * 状态机：连着可见的点连成一段；可见→背面补一个边缘点并收段；背面→可见从边缘点另起一段
- * 同一环在圆盘边缘会被切成好几段 —— 这是「背面大陆不会翻到正面」的原因
- *
- * ★收段不能直线 `Z` 一拉了事：段两头都在地平线上，直线收口等于把弦画进圆盘，弦与圆弧
- * 之间那一牙陆地会丢；绕到对面再露头的大环那条弦更会横穿整个圆盘正确做法是沿地平线
- * 圆弧收口，方向由「弧上采样点落在陆地里的比例」定（见 `closeByLimb`）
- */
-export function landPaths(cam: Camera, prep: Prepared): { fill: string; stroke: string } {
-  const { vec, offsets, rings } = prep
-  const view = cam.view
-  const fill: string[] = []
-  const stroke: string[] = []
-  const vis: (Pt | null)[] = []
-  const flat: Pt[] = []
-  for (let r = 0; r + 1 < offsets.length; r += 1) {
-    const from = offsets[r]
-    const n = offsets[r + 1] - from
-    if (n < 3) continue
-    const ring = rings[r] ?? []
-    for (let i = 0; i < n; i += 1) {
-      const o = (from + i) * 3
-      vis[i] = cam.vec(vec[o], vec[o + 1], vec[o + 2])
-      flat[i] = cam.flat(vec[o], vec[o + 1], vec[o + 2])
-    }
-    /**
-     * ★从背面第一个顶点开始遍历这一环：这样环的可见部分永远是**一整段连续折线**，
-     * 不会因为跨过 index 0（接缝）被切成两段、逼着收尾拉直线
-     */
-    let firstBack = -1
-    for (let i = 0; i < n; i += 1) {
-      if (!vis[i]) {
-        firstBack = i
-        break
-      }
-    }
-    const order: number[] = []
-    for (let k = 0; k < n; k += 1) order.push(firstBack > 0 ? (firstBack + k) % n : k)
-    const coast: string[] = []
-    const shaped: string[] = []
-    let cur: string[] = []
-    let tail = -1 // 当前段最后一个可见顶点下标
-    let drawing = false
-    /** 当前段最后一个点的坐标：收口时那条沿地平线的弧要从它起步（见下） */
-    let last: Pt | null = null
-    /** 当前段的**段首**：收口要沿地平线回到它 */
-    let segStart: Pt | null = null
-    const start = (p: Pt) => {
-      cur.push(`M ${f1(p.x)} ${f1(p.y)}`)
-      drawing = true
-      last = p
-      segStart = p
-    }
-    /** 地平线上某个方位角上的点 */
-    const onEdgeAz = (az: number): Pt => ({ x: view.cx + view.r * Math.cos(az), y: view.cy - view.r * Math.sin(az), k: 0 })
-    /** 点是不是贴在地平线上（收口能用「沿边缘走」的前提） */
-    const onLimb = (p: Pt | null) => !!p && Math.hypot(p.x - view.cx, p.y - view.cy) > view.r * 0.97
-    /** 这一环在经纬度上的内点判定（射线法，与逐像素对账用的真值同一套） */
-    const insideRing = (lon: number, lat: number) => {
-      let c = false
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const [xi, yi] = ring[i]
-        const [xj, yj] = ring[j]
-        if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) c = !c
-      }
-      return c
-    }
-    /**
-     * ★★收口：从段尾**沿地平线走回段首**，方向取「这条弧落在陆地里面」的那一边
-     * （圆盘边缘上陆地与海的分界就在几条弧之间交替）：两个方向各采样几个点、用射线法
-     * 数落在陆地里的比例，谁多走谁
-     */
-    const closeByLimb = (): string[] => {
-      const a = segStart as Pt
-      const b = last as Pt
-      const azA = Math.atan2(view.cy - a.y, a.x - view.cx)
-      const azB = Math.atan2(view.cy - b.y, b.x - view.cx)
-      let d = azB - azA
-      while (d > Math.PI) d -= Math.PI * 2
-      while (d < -Math.PI) d += Math.PI * 2
-      const score = (dd: number) => {
-        let s = 0
-        for (const t of [0.1, 0.3, 0.5, 0.7, 0.9]) {
-          const [lon, lat] = cam.lonLat(onEdgeAz(azA + dd * t))
-          if (insideRing(lon, lat)) s += 1
-        }
-        return s
-      }
-      const dLong = d > 0 ? d - Math.PI * 2 : d + Math.PI * 2
-      const sShort = score(d), sLong = score(dLong)
-      // ★远路（>180°）要**赢得很明显**才走：短弧和远弧都可能是「贴着陆地那一侧」，
-      //   采样本身有噪声；判据是「远弧 5 点里 ≥4 点落在陆地、且比短弧多 ≥2」，打平按短弧
-      const use = sLong >= 4 && sLong >= sShort + 2 ? dLong : d
-      const out: string[] = []
-      for (const mid of cam.arc(b, a, 8, azB, azB - use)) out.push(`L ${f1(mid.x)} ${f1(mid.y)}`)
-      return out
-    }
-    /** 收段 `open` = 两头都在地平线上 —— 这时要沿边缘收，不能拉直线 */
-    const flush = (open: boolean) => {
-      if (!cur.length) return
-      const d = cur.join(" ")
-      coast.push(d)
-      if (!open) {
-        shaped.push(`${d} Z`)
-        cur = []
-        segStart = null
-        return
-      }
-      // ★两头都在地平线上时，收口沿边缘走回段首（方向按「弧落在陆地里面」选，见 closeByLimb）
-      //   GLOBE_CLOSE=walk 可以切回旧做法，用来做反向自测
-      if (CLOSE_MODE !== "walk" && onLimb(segStart) && onLimb(last)) {
-        const back = closeByLimb()
-        shaped.push(`${d}${back.length ? " " + back.join(" ") : ""} Z`)
-        cur = []
-        segStart = null
-        return
-      }
-      // ↓兜底路径：段首/段尾不在地平线上（交点算不出来）或 GLOBE_CLOSE=walk 时才走
-      //   ★走到**下一个可见顶点**就停 —— 走到「段首」会把段尾之后所有可见顶点也贴到
-      //   地平线上绕圆盘一整圈，整块圆盘被填成陆地
-      const back: string[] = []
-      let k = (tail + 1) % n
-      let guard = 0
-      /**
-       * ★收口沿地平线走，方向**按这一环的顶点顺序展开**（unwrap）：背面顶点的方位角在
-       * 「正对反极点」一带不稳定，所以累加相邻两次的角差得到连续走向，再从段尾沿它
-       * 一步步插值回下一个可见顶点 —— 这条边永远贴着地平线走
-       */
-      let prev: Pt | null = last
-      let prevAz = last ? Math.atan2(view.cy - last.y, last.x - view.cx) : null
-      while (guard < n && !vis[k]) {
-        guard += 1
-        const raw = flat[k]
-        // 投影半径太小的点（正对观察者反极点那一带）方位角没有意义，跳过
-        if (Math.hypot(raw.x - view.cx, raw.y - view.cy) > view.r * 0.06) {
-          const p = cam.edge(raw)
-          const az = Math.atan2(view.cy - p.y, p.x - view.cx)
-          if (prev && prevAz !== null) {
-            let d = az - prevAz
-            while (d > Math.PI) d -= Math.PI * 2
-            while (d < -Math.PI) d += Math.PI * 2
-            const target = prevAz + d
-            for (const mid of cam.arc(prev, p, 10, prevAz, target)) back.push(`L ${f1(mid.x)} ${f1(mid.y)}`)
-            prevAz = target
-          }
-          back.push(`L ${f1(p.x)} ${f1(p.y)}`)
-          prev = p
-        }
-        k = (k + 1) % n
-      }
-      shaped.push(`${d}${back.length ? " " + back.join(" ") : ""} Z`)
-      cur = []
-      segStart = null
-    }
-    for (let step = 0; step < n; step += 1) {
-      const i = order[step]
-      const j = order[(step + 1) % n]
-      const a = vis[i]
-      const b = vis[j]
-      const av = [vec[(from + i) * 3], vec[(from + i) * 3 + 1], vec[(from + i) * 3 + 2]]
-      const bv = [vec[(from + j) * 3], vec[(from + j) * 3 + 1], vec[(from + j) * 3 + 2]]
-      if (a && b) {
-        if (!drawing) start(a)
-        cur.push(`L ${f1(b.x)} ${f1(b.y)}`)
-        last = b
-        tail = j
-      } else if (a && !b) {
-        const c = cam.limb(av, bv)
-        if (!drawing) start(a)
-        if (c) {
-          cur.push(`L ${f1(c.x)} ${f1(c.y)}`)
-          last = c
-        }
-        tail = i
-        flush(true)
-        drawing = false
-      } else if (!a && b) {
-        const c = cam.limb(bv, av)
-        if (!drawing) start(c ?? b)
-        cur.push(`L ${f1(b.x)} ${f1(b.y)}`)
-        last = b
-        tail = j
-      }
-    }
-    if (drawing) flush(false)
-    if (coast.length) {
-      stroke.push(coast.join(" "))
-      fill.push(shaped.join(" "))
-    }
-  }
-  return { fill: fill.join(" "), stroke: stroke.join(" ") }
-}
 
 /**
  * 一条经纬线 经线给 `lon`、纬线给 `lat`（另一维为 `null`），落不到圆盘上的点直接断段
@@ -588,7 +345,7 @@ export function regionOf(node: Node): Region | null {
 
 /**
  * 选中地区的经纬跨度：城市级用固定的城市视窗，国家级取该国的城市线索范围；
- * 没有城市线索的国家保留最小视窗，最终缩放再受 800% 上限约束。
+ * 没有城市线索的国家保留最小视窗，最终缩放再受 800% 上限约束
  */
 export function regionSpan(region: Region, rows: { region: { code: string }; aim: [number, number] }[] = []): { lon: number; lat: number } {
   const countryName = COUNTRY_NAMES[region.code]
@@ -745,46 +502,6 @@ export function groupedRegionRows(nodes: Node[]): { group: string; rows: RegionR
     .map(([group, members]) => ({ group, rows: regionRows(members) }))
     .filter(({ rows }) => rows.length > 0)
 }
-
-export type RegionPageLayout = {
-  height: number
-  columns: number
-  rowHeight: number
-  rowGap: number
-  groupHeight: number
-  groupGap: number
-}
-
-/** 按完整标题与地区行占用的高度分页；分组跨页时重新预留标题，不截断任何条目 */
-export function paginateRegionRows<T extends { group: string }>(rows: T[], layout: RegionPageLayout): { pages: T[][]; heights: number[] } {
-  const pages: T[][] = [[]]
-  const heights = [0]
-  const columns = Math.max(1, Math.floor(layout.columns))
-  let group: string | null = null
-  let count = 0
-  for (const row of rows) {
-    let page = pages.length - 1
-    const cost = row.group !== group
-      ? (pages[page].length ? layout.groupGap : 0) + layout.groupHeight + layout.rowHeight
-      : count % columns === 0 ? layout.rowGap + layout.rowHeight : 0
-    if (pages[page].length && heights[page] + cost > layout.height) {
-      pages.push([])
-      heights.push(0)
-      page++
-      group = null
-      count = 0
-    }
-    if (row.group !== group) {
-      heights[page] += (pages[page].length ? layout.groupGap : 0) + layout.groupHeight + layout.rowHeight
-      group = row.group
-      count = 0
-    } else if (count % columns === 0) heights[page] += layout.rowGap + layout.rowHeight
-    pages[page].push(row)
-    count++
-  }
-  return { pages, heights }
-}
-
 
 export function regionView(nodes: Node[], current: string | null, group: string | null = null) {
   const rows = regionRows(nodes)

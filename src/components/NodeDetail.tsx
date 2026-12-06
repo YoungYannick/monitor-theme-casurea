@@ -122,9 +122,9 @@ export function NodeDetail({ node, embedded = false, onOpenDetail, historyDays, 
   // 备注（见 @/lib/notes）拆成小卡片：私有在前、公有在后；按「备注显示位置」
   // 分别取「卡片」侧（embedded 展开行）与「详情页」侧
   const chips = remarkChips(node)
-  const cardChips = remarksOnCards(remarkPlacement ?? "both") ? chips : []
+  const cardChips = remarksOnCards(remarkPlacement ?? "detail") ? chips : []
   // 判据与骨架共用一处（hasDetailRemarks），免得骨架对不上高度
-  const detailChips = hasDetailRemarks(node, remarkPlacement ?? "both") ? chips : []
+  const detailChips = hasDetailRemarks(node, remarkPlacement ?? "detail") ? chips : []
   // 名称行那枚状态徽章（在线/离线 + 时长）；从未接入时为 null
   const status = onlineStatus(node)
   // 规格「系统」那格的文字（osName · 内核），空则整格不渲染

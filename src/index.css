@@ -56,6 +56,8 @@
   /* 地图沿用主题灰阶，陆地与海面通过明度区分，流向与中心圈使用正文色系 */
   --globe-ocean: var(--muted);
   --globe-land: color-mix(in oklch, var(--foreground) 20%, var(--card));
+  --globe-country: color-mix(in oklch, var(--foreground) 52%, var(--card));
+  --globe-border: color-mix(in oklch, var(--foreground) 32%, var(--card));
   --globe-coast: var(--muted-foreground);
   --globe-outline: var(--ring);
   --globe-grid: var(--border);
@@ -399,6 +401,8 @@ input[type="checkbox"]:focus-visible {
 
 .globe-ocean { fill: var(--globe-ocean); }
 .globe-land { fill: var(--globe-land); stroke: none; stroke-linejoin: round; stroke-linecap: round; }
+.globe-country { fill: var(--globe-country); stroke: none; }
+.globe-border { fill: none; stroke: var(--globe-border); stroke-width: 0.4; stroke-linejoin: round; stroke-linecap: round; }
 .globe-coast { fill: none; stroke: var(--globe-coast); stroke-width: 0.55; }
 .globe-disk { fill: url(#globe-shade); stroke: var(--globe-outline); stroke-width: 0.85; }
 .globe-wire { fill: none; stroke: var(--globe-grid); }
@@ -523,6 +527,7 @@ input[type="checkbox"]:focus-visible {
   padding: 10px 16px;
   border-top: 1px solid var(--border);
   contain: layout paint;
+  container-type: inline-size;
   font-size: 13px;
 }
 .globe-regions {
@@ -533,17 +538,22 @@ input[type="checkbox"]:focus-visible {
   gap: 6px;
 }
 .globe-side-inner { display: flex; flex-direction: column; min-height: 0; }
+/* 分组按面板宽度并排：宽面板一行两列（上限），窄面板一列；同一行分组等高，
+   行高由该行最高分组决定，下一行标题因此始终对齐；全量渲染、列表内滚动 */
 .globe-region-groups {
-  display: flex;
-  flex-direction: column;
-  flex: none;
-  gap: 10px;
-  height: var(--globe-region-list-height, 32px);
+  display: grid;
+  grid-template-columns: 1fr;
+  align-content: start;
+  gap: 10px 16px;
+  flex: 1;
   min-height: 0;
-  overflow: hidden;
-  overflow: clip;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
-.globe-region-group { flex: none; min-width: 0; }
+@container (min-width: 420px) {
+  .globe-region-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.globe-region-group { min-width: 0; }
 .globe-region-group-title {
   height: 24px;
   margin-bottom: 6px;
@@ -555,26 +565,11 @@ input[type="checkbox"]:focus-visible {
   font-weight: 500;
   line-height: 24px;
 }
-.globe-region-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding-left: 10px; }
-@media (min-width: 721px) {
-  .globe-region-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-.globe-region-pager {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 8px;
-  min-height: 40px;
-  flex: none;
-  color: var(--muted-foreground);
-}
-.globe-region-pager span { min-width: 64px; text-align: center; font-size: 12px; }
+/* 组内列数随分组宽度自适应：列宽下限 120px，均分剩余宽度 */
+.globe-region-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 120px), 1fr)); gap: 6px 12px; padding-left: 10px; }
 @media (min-width: 900px) {
   .globe-side { position: relative; padding: 0; border-top: 0; border-left: 1px solid var(--border); }
   .globe-side-inner { position: absolute; inset: 10px 16px; }
-  .globe-region-groups { flex: 1; height: auto; }
 }
 .globe-side-title {
   display: flex;
@@ -594,7 +589,6 @@ input[type="checkbox"]:focus-visible {
 .globe-reg {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   width: 100%;
   min-width: 0;
@@ -609,17 +603,16 @@ input[type="checkbox"]:focus-visible {
   cursor: pointer;
 }
 .globe-reg:hover { color: var(--foreground); }
-/* 「全部节点」常驻；各分组标题独占一行，下面按两列/三列排列该分组的地区 */
+/* 「全部节点」常驻，台数仍在右端；分组标题独占一行，组内地区按 120px 下限自适应列数 */
 /* ★ 地区行撑到 32（≈7mm）**只留给窄屏**：面板在那里是上下两段、手指操作，20px（4mm）
    点不准（WCAG 2.2 的硬线是 24）桌面用鼠标 —— 站长 2026-10-07 看过桌面之后说
    「电脑端的地区显示改回原来那样」，于是这里按 900px 那道坎分开：桌面维持原来的行高
    窄屏才撑高，行与行之间仍保留独立间隔 */
 @media (max-width: 899px) {
   .globe-reg { min-height: 32px; }
-  .globe-region-pager { min-height: 48px; }
-  .globe-region-pager button { width: 40px; height: 40px; }
+  .globe-region-groups { flex: none; max-height: 240px; }
 }
-.globe-reg-all { flex: none; }
+.globe-reg-all { flex: none; justify-content: space-between; }
 .globe-reg span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .globe-side-count, .globe-reg b { color: var(--foreground); font-weight: 500; font-variant-numeric: tabular-nums; }
 /* 地区行上的「有机器离线」小点：这台地区里有离线时挂在台数后面（全在线不出现），

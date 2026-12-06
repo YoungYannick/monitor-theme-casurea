@@ -194,7 +194,7 @@ export function NodeCard({ node, onOpen, onWarm, latencyLines, cardStyle, remark
   const plain = cardStyle === "plain"
   // 这台机器的备注（见 @/lib/notes）：私有在前（仅自己可见）、公有在后，都拆成一枚枚小卡片
   // 备注那一串：先按「备注显示位置」判这一侧要不要摊，再交给 @/lib/notes 拆（私有在前、公有在后）
-  const chips = remarksOnCards(remarkPlacement ?? "both") ? remarkChips(node) : []
+  const chips = remarksOnCards(remarkPlacement ?? "detail") ? remarkChips(node) : []
   /**
    * 「经典」「延迟」两档右上角那枚信息控件：悬停或点击弹出浮层（备注 + 在线时间 +
    * 价格 + 到期） 这两档常驻这枚控件：没写备注的机器点开也能看到那几项——
@@ -380,7 +380,7 @@ export function NodeCard({ node, onOpen, onWarm, latencyLines, cardStyle, remark
         )}
         {/* 系统图标占标题行最右：经典/延迟贴在 ⓘ 右侧；简约与无备注的详细档自带 ml-auto
             推到最右；有备注的详细档由备注格 grow basis-0 吃满剩余空间，图标自然落在备注右侧 */}
-        <NodeOsIcon node={node} className={detailed || plain ? "ml-auto" : ""} />
+        <NodeOsIcon node={node} className={`${detailed || plain ? "ml-auto " : ""}[&_svg]:size-[18px]`} />
       </div>
 
       {/* One layout for both states: a disconnected node still knows its

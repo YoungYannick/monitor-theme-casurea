@@ -131,10 +131,10 @@ export function latencyStyleFromOptions({ connectGaps }: { connectGaps: boolean 
   return connectGaps ? "connectedSmooth" : "smooth"
 }
 
-/** 「备注显示位置」：`both` 卡片与详情页（默认）/ `card` 只在卡片 / `detail` 只在整页详情 / `none` 都不显示 */
+/** 「备注显示位置」：`both` 卡片与详情页 / `card` 只在卡片 / `detail` 只在整页详情（默认）/ `none` 都不显示 */
 export type RemarkPlacement = "both" | "card" | "detail" | "none"
 
-/** 四档取值（`normalizeConfig` 认这四样，别的都回落到 `both`） */
+/** 四档取值（`normalizeConfig` 认这四样，别的都回落到 `detail`） */
 export const REMARK_PLACEMENTS: RemarkPlacement[] = ["both", "card", "detail", "none"]
 
 /**
@@ -164,8 +164,8 @@ export const DEFAULTS: ThemeConfig = {
   pingLines: "",
   // 四处延迟图默认使用平滑曲线，并保留丢包与缺测断点
   latencyStyle: "smooth",
-  // 备注显示位置：默认两边都摊
-  remarkPlacement: "both",
+  // 备注显示位置：默认只在整页详情，卡片一侧不摊
+  remarkPlacement: "detail",
   // 地球默认显示：它本来就是这块页面的招牌，站长要更安静的版面可以在后台关掉；
   // 关掉是**整块关**（地球不渲染、顶栏那枚开关也一起不出现），不是「访客还能自己开回来」的默认档
   globeOn: false,

@@ -74,7 +74,7 @@ export function WideCard({ node, onOpen, onWarm, terms, remarkPlacement, selecte
   selected?: boolean
 }) {
   const m = node.metrics
-  const chips = remarksOnCards(remarkPlacement ?? "both") ? remarkChips(node).slice(0, CHIPS) : []
+  const chips = remarksOnCards(remarkPlacement ?? "detail") ? remarkChips(node).slice(0, CHIPS) : []
   // 已部署但掉线：挂离线标记（未接入的不算，见 OfflineMark）
   const offline = !node.online && deployed(node)
   return (

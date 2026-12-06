@@ -14,7 +14,6 @@ export type FlatCamera = {
   bounds: MapBounds; clip: MapBounds; overlayBounds: MapBounds
   at(lon: number, lat: number): MapPoint | null
 }
-export type PreparedMap = { rings: Ring[] }
 export type FlatNode = GlobeNode & { px: number; py: number; visible: boolean }
 type GeoBox = { left: number; right: number; bottom: number; top: number }
 const EPS = 1e-9
@@ -80,57 +79,12 @@ export function mapLabelCamera(cam: FlatCamera, view: GlobeView): Pick<Camera, "
   return { view, at(lon, lat) { const p = cam.at(lon, lat); return p?.visible ? { x: p.x, y: p.y, k: 1 } : null } }
 }
 
-/** 不更改输入；按相邻点的近路展开经度，让跨日期变更线的小岛保持为小岛 */
-export function prepareMapRings(rings: Ring[]): PreparedMap {
-  const prepared: Ring[] = []
-  for (const ring of rings) {
-    if (ring.length < 3 || ring.some(([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90)) continue
-    const next: Ring = []
-    ring.forEach(([rawLon, lat], i) => {
-      let lon = longitude(rawLon)
-      if (i) {
-        const previous = next[i - 1]
-        // world.ts 南极环显式包含 [+180,-90]→[-180,-90]：它是极地封口，必须横跨地图底边
-        const polarEdge = Math.abs(lat) === 90 && lat === previous[1] && Math.abs(rawLon - ring[i - 1][0]) >= 359
-        lon = polarEdge ? previous[0] + longitude(rawLon) - longitude(ring[i - 1][0])
-          : lon + Math.round((previous[0] - lon) / 360) * 360
-      }
-      next.push([lon, lat])
-    })
-    prepared.push(next)
-  }
-  return { rings: prepared }
-}
-
 /** 水平方向的可见经度可以跨越多个 360° 周期 */
 function geoBox(cam: FlatCamera): GeoBox {
   const scale = cam.zoom / 100
   const halfLon = 180 * cam.clip.w / cam.worldWidth
   const halfLat = 90 * cam.clip.h / (cam.bounds.h * scale)
   return { left: cam.lon - halfLon, right: cam.lon + halfLon, bottom: Math.max(-90, cam.lat - halfLat), top: Math.min(90, cam.lat + halfLat) }
-}
-
-/** Sutherland–Hodgman：填充需要沿裁切边界闭合，描边则不能画这些人工边 */
-function clipPolygon(ring: Ring, box: GeoBox): Ring {
-  let points = ring
-  for (const [axis, edge, lower] of [[0, box.left, true], [0, box.right, false], [1, box.bottom, true], [1, box.top, false]] as const) {
-    const output: Ring = []
-    if (!points.length) break
-    const inside = (p: [number, number]) => lower ? p[axis] >= edge : p[axis] <= edge
-    let previous = points[points.length - 1]
-    for (const current of points) {
-      if (inside(previous) !== inside(current)) {
-        const t = (edge - previous[axis]) / (current[axis] - previous[axis])
-        const p: [number, number] = [previous[0] + (current[0] - previous[0]) * t, previous[1] + (current[1] - previous[1]) * t]
-        p[axis] = edge
-        output.push(p)
-      }
-      if (inside(current)) output.push(current)
-      previous = current
-    }
-    points = output
-  }
-  return points
 }
 
 /** Liang–Barsky：逐条海岸线裁切，不连接不同可见段，也不沿 viewport 补描边 */
@@ -153,45 +107,6 @@ function clipLine(a: [number, number], b: [number, number], box: GeoBox): Ring |
 
 const coordinate = (p: MapPoint) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`
 const same = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0]) < EPS && Math.abs(a[1] - b[1]) < EPS
-
-/** 每个经度副本先拆分/裁切，再投影；不会把日期变更线两侧用一条伪海岸线相连 */
-export function mapPaths(cam: FlatCamera, prepared: PreparedMap): { fill: string; stroke: string } {
-  const box = geoBox(cam)
-  let fill = ""
-  let stroke = ""
-  for (const ring of prepared.rings) {
-    const minLon = Math.min(...ring.map((p) => p[0]))
-    const maxLon = Math.max(...ring.map((p) => p[0]))
-    const firstCopy = Math.ceil((box.left - maxLon) / 360)
-    const lastCopy = Math.floor((box.right - minLon) / 360)
-    for (let copy = firstCopy; copy <= lastCopy; copy++) {
-      const shifted: Ring = ring.map(([lon, lat]) => [lon + copy * 360, lat])
-      const polygon = clipPolygon(shifted, box)
-      const area = polygon.reduce((sum, p, i) => {
-        const next = polygon[(i + 1) % polygon.length]
-        return sum + p[0] * next[1] - next[0] * p[1]
-      }, 0)
-      if (polygon.length >= 3 && Math.abs(area) > EPS) {
-        fill += polygon.map(([lon, lat], i) => `${i ? "L" : "M"} ${coordinate(project(cam, lon, lat))} `).join("") + "Z "
-      }
-      let previous: [number, number] | null = null
-      for (let i = 0; i < shifted.length; i++) {
-        const a = shifted[i]
-        const b = shifted[(i + 1) % shifted.length]
-        // 原始数据也有在 ±180 与南极底边上的人工封口；保留填充，不把它描成海岸线
-        const seamEdge = Math.abs(a[0] - b[0]) < EPS && Math.abs(Math.abs(longitude(a[0])) - 180) < EPS
-        const poleEdge = a[1] === b[1] && Math.abs(a[1]) === 90
-        if (seamEdge || poleEdge) { previous = null; continue }
-        const clipped = clipLine(a, b, box)
-        if (!clipped || same(clipped[0], clipped[1])) { previous = null; continue }
-        if (!previous || !same(previous, clipped[0])) stroke += `M ${coordinate(project(cam, clipped[0][0], clipped[0][1]))} `
-        stroke += `L ${coordinate(project(cam, clipped[1][0], clipped[1][1]))} `
-        previous = clipped[1]
-      }
-    }
-  }
-  return { fill: fill.trim(), stroke: stroke.trim() }
-}
 
 export function mapGraticule(cam: FlatCamera, lonStep = 30, latStep = 30): Array<{ d: string; width: number; equator: boolean }> {
   const box = geoBox(cam)

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react"
-import { ChevronLeft, ChevronRight, Minus, Pause, Play, Plus, X } from "lucide-react"
+import { ChevronRight, Minus, Pause, Play, Plus, X } from "lucide-react"
 import { Dialog, Tooltip } from "radix-ui"
 
 import {
-  camera, clampLat, globeNodes, globeProfile, graticule, inkWidthWith, landPaths, layoutLabels,
-  GLOBE_ZOOM, prepareRings, regionSpan, groupedRegionRows, paginateRegionRows, VIEW, wrapLon, zoomView, type GlobeView, type Placed, type Quality,
+  camera, clampLat, globeNodes, globeProfile, graticule, inkWidthWith, layoutLabels,
+  GLOBE_ZOOM, regionSpan, groupedRegionRows, VIEW, wrapLon, zoomView, type GlobeView, type Placed, type Quality,
 } from "@/lib/globe"
-import { COARSE_WORLD_OUTLINES, WORLD_OUTLINES } from "@/lib/world"
-import { MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM, flatCamera, flatNodes, mapHitAreas, mapPaths, mapViewport, prepareMapRings, type FlatNode } from "@/lib/map"
+import { MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM, flatCamera, flatNodes, mapHitAreas, mapViewport, type FlatNode } from "@/lib/map"
+import { flatGeographyPaths, globeGeographyPaths } from "@/lib/map-geography"
 import { globeFlowPaths, globeFlowPoint, globeFlowView, mapFlowPaths, prepareGlobeFlows } from "@/lib/map-flow"
 import type { Node } from "@/lib/api"
 import type { MapFlowCenter } from "@/lib/site-settings"
@@ -169,11 +169,8 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
   const NARROW_LOW_TIER = false
   const quality: Quality = narrow && NARROW_LOW_TIER ? "low" : "medium"
   const profile = useMemo(() => globeProfile(quality), [quality])
-  const prep = useMemo(
-    () => prepareRings(profile.land === "coarse" ? COARSE_WORLD_OUTLINES : WORLD_OUTLINES),
-    [profile],
-  )
-  const flatPrep = useMemo(() => prepareMapRings(WORLD_OUTLINES), [])
+  // 有节点的国家按灰阶高亮：取当前分组全部节点（含离线），地区筛选不缩小高亮范围
+  const activeCodes = useMemo(() => new Set(nodes.map((node) => node.country?.toUpperCase()).filter((code): code is string => !!code)), [nodes])
   const points = useMemo(() => globeNodes(nodes), [nodes])
   const labelCount = points.length
   const pointByKey = useMemo(() => new Map(points.map((point) => [point.key, point])), [points])
@@ -183,55 +180,8 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
   const flowPoint = manualCenter ?? (flowNode && points.find((point) => point.nodeIds.includes(flowNode.id)))
   const centerOnline = manualCenter !== undefined || !!flowNode?.online
   const globeFlows = useMemo(() => flowPoint ? prepareGlobeFlows(points, flowPoint, centerOnline) : [], [points, flowPoint, centerOnline])
-  const rows = useMemo(() => groupedRegionRows(nodes).flatMap(({ group, rows }) => rows.map((row) => ({ ...row, group }))), [nodes])
-  const sideBySide = useSyncExternalStore((notify) => subscribe(SIDE_BY_SIDE, notify), () => SIDE_BY_SIDE.matches)
-  const regionHost = useRef<HTMLDivElement>(null)
-  const [regionLayout, setRegionLayout] = useState({ height: sideBySide ? 180 : 236, columns: narrow ? 2 : 3, rowHeight: sideBySide ? 20 : 32, rowGap: 6, groupHeight: 30, groupGap: 10, pagerHeight: sideBySide ? 40 : 48 })
-  useEffect(() => {
-    const el = regionHost.current
-    if (!el || typeof ResizeObserver !== "function") return
-    const observer = new ResizeObserver(() => {
-      const list = el.querySelector<HTMLElement>(".globe-regions")
-      const title = el.querySelector<HTMLElement>(".globe-side-title")
-      const all = el.querySelector<HTMLElement>(".globe-reg-all")
-      const groups = el.querySelector<HTMLElement>(".globe-region-groups")
-      const grid = el.querySelector<HTMLElement>(".globe-region-grid")
-      const heading = el.querySelector<HTMLElement>(".globe-region-group-title")
-      if (!list || !title || !all || !groups) return
-      const rowHeight = all.getBoundingClientRect().height
-      const groupHeight = heading ? heading.getBoundingClientRect().height + parseFloat(getComputedStyle(heading).marginBottom) : 30
-      const headerHeight = title.getBoundingClientRect().height + rowHeight + 2 * parseFloat(getComputedStyle(list).rowGap)
-      const next = {
-        height: sideBySide ? Math.max(groupHeight + rowHeight, Math.floor(el.clientHeight - headerHeight - 4)) : 236,
-        columns: narrow ? 2 : 3,
-        rowHeight,
-        rowGap: grid ? parseFloat(getComputedStyle(grid).rowGap) : 6,
-        groupHeight,
-        groupGap: parseFloat(getComputedStyle(groups).rowGap),
-        pagerHeight: sideBySide ? 40 : 48,
-      }
-      setRegionLayout((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next)
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [sideBySide, narrow])
-  const pagination = useMemo(() => {
-    const complete = paginateRegionRows(rows, regionLayout)
-    // 桌面侧栏高度由地图决定，多页时先为分页按钮留出空间，再计算可见条目
-    return sideBySide && complete.pages.length > 1
-      ? paginateRegionRows(rows, { ...regionLayout, height: regionLayout.height - regionLayout.pagerHeight })
-      : complete
-  }, [rows, regionLayout, sideBySide])
-  const regionPageKey = JSON.stringify([regionLayout, rows.map((row) => [row.group, row.region.key])])
-  const regionPages = pagination.pages.length
-  const nextRegionPage = Math.max(0, pagination.pages.findIndex((page) => page.some((row) => row.region.key === region && (regionGroup === null || row.group === regionGroup))))
-  const [regionPagination, setRegionPagination] = useState({ key: regionPageKey, page: nextRegionPage })
-  if (regionPagination.key !== regionPageKey) setRegionPagination({ key: regionPageKey, page: nextRegionPage })
-  const regionPage = regionPagination.key === regionPageKey ? Math.min(regionPagination.page, regionPages - 1) : nextRegionPage
-  const pageRows = pagination.pages[regionPage]
-  const pageGroups = [...new Set(pageRows.map((row) => row.group))].map((group) => ({ group, rows: pageRows.filter((row) => row.group === group) }))
-  // 窄屏预留最高一页的高度与 4px 行内绘制/焦点余量，末页不跳动且不裁切
-  const regionListHeight = Math.max(32, ...pagination.heights) + 4
+  const groups = useMemo(() => groupedRegionRows(nodes), [nodes])
+  const rows = useMemo(() => groups.flatMap(({ group, rows }) => rows.map((row) => ({ ...row, group }))), [groups])
   // 「全部节点」的悬停说明列出无法定位的节点台数
   const unplaced = nodes.length - rows.reduce((sum, row) => sum + row.count, 0)
 
@@ -268,7 +218,6 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
   const beaconGlowId = useId()
   const shadeId = useId()
   const choiceId = useId()
-  const regionListId = useId()
   // 画布实际像素尺寸：3D 用来计算标签留白，2D 用来适配完整地图
   const [box, setBox] = useState<{ w: number; h: number } | null>(null)
   const viewport = useMemo(() => mapViewport(box?.w, box?.h), [box])
@@ -284,6 +233,9 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
   const flatLatLimit = flatLatLimitAt(mapZoom)
   const flatLat = Math.max(-flatLatLimit, Math.min(flatLatLimit, flatView.lat))
   const flat = flatCamera(flatView.lon, flatLat, mapZoom, mapBounds, viewport)
+  // 底图只在相机或高亮集合变化时重算，悬停信标等无关渲染不重复生成 path
+  const globeGeo = useMemo(() => globeGeographyPaths(view.lon, view.lat, globeFrame, activeCodes), [view, globeFrame, activeCodes])
+  const flatGeo = useMemo(() => flatGeographyPaths(flatCamera(flatView.lon, flatLat, mapZoom, mapBounds, viewport), activeCodes), [flatView.lon, flatLat, mapZoom, mapBounds, viewport, activeCodes])
   const flatPoints = mode === "2d" ? flatNodes(points, flat) : []
   const flatPins = flatPoints.filter((p) => p.visible)
   const reduced = useReducedMotion()
@@ -697,10 +649,10 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
    */
   const labelMax = frame.cx - frame.r - 15 + Math.max(canvas.room, canvas.pad) - 6
 
-  // ★ 每一帧在这里算一遍：岸线（几百个点）、经纬网和节点标记
+  // ★ 每一帧在这里算一遍：底图（陆地/国界/岸线）、经纬网和节点标记
   // 这些函数都是纯的（标签左右侧的记忆那个 Map 由调用方持有），没有副作用
   const cam = camera(view.lon, view.lat, frame)
-  const land = mode === "3d" ? landPaths(cam, prep) : mapPaths(flat, flatPrep)
+  const geography = mode === "3d" ? globeGeo : flatGeo
   const wires = mode === "3d" ? graticule(cam, profile, null) : []
   // ★ 这里读 ref 是有意的，也是这套排布必须的：那两个字是**跨帧记忆**——
   // 圆心附近 ±18 的机器（正在转到中缝上的那几台）如果每帧重新判左右，标签会在两摞之间
@@ -949,8 +901,10 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
             {mode === "3d" && <>
               <circle className="globe-ocean" cx={frame.cx} cy={frame.cy} r={frame.r} />
             </>}
-            {land.fill && <path className="globe-land" d={land.fill} />}
-            {land.stroke && <path className="globe-coast" d={land.stroke} />}
+            {geography.land && <path className="globe-land" d={geography.land} />}
+            {geography.highlights.map(({ code, d }) => <path key={code} className="globe-country" d={d} />)}
+            {geography.borders && <path className="globe-border" d={geography.borders} />}
+            {geography.coast && <path className="globe-coast" d={geography.coast} />}
             {wires.map((wire, i) => (
               <path
                 key={i}
@@ -1091,8 +1045,8 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
       </Dialog.Root>
 
       <aside className="globe-side">
-        <div ref={regionHost} className="globe-side-inner" style={{ "--globe-region-list-height": `${regionListHeight}px` } as CSSProperties}>
-          <div id={regionListId} className="globe-regions" data-region-page={regionPage + 1} data-region-pages={regionPages} data-region-total={rows.length}>
+        <div className="globe-side-inner">
+          <div className="globe-regions" data-region-total={rows.length}>
             <h2 className="globe-side-title">
               <span>地区分布</span>
               {located && <span className="globe-side-status">已定位</span>}
@@ -1109,11 +1063,11 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
               <b>{nodes.length}</b>
             </button>
             <div className="globe-region-groups">
-              {pageGroups.map(({ group, rows }) => (
+              {groups.map(({ group, rows: groupRows }) => (
                 <section className="globe-region-group" key={group} aria-label={group || "未分组"}>
                   <h3 className="globe-region-group-title" title={group || "未分组"}>{group || "未分组"}</h3>
                   <div className="globe-region-grid">
-                    {rows.map((row) => (
+                    {groupRows.map((row) => (
                       <button
                         key={row.region.key}
                         type="button"
@@ -1121,7 +1075,7 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
                         data-region-code={row.region.code}
                         data-region-key={row.region.key}
                         data-region-group={group}
-                        aria-pressed={region === row.region.key && (regionGroup === null || regionGroup === group)}
+                        aria-pressed={region === row.region.key && (regionGroup === null || group === regionGroup)}
                         onClick={() => pick(row.region.key, row.aim, group)}
                         title={`${group || "未分组"} · ${row.region.label} · ${row.region.code} · ${row.count} 台${row.offline > 0 ? ` · ${row.offline} 台离线` : ""}`}
                       >
@@ -1141,15 +1095,6 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
               {rows.length === 0 && <p className="text-xs text-muted-foreground">暂无可定位的地区</p>}
             </div>
           </div>
-          {regionPages > 1 && <nav className="globe-region-pager" aria-label="地区分页">
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="上一页地区" aria-controls={regionListId} disabled={regionPage === 0} onClick={() => setRegionPagination({ key: regionPageKey, page: regionPage - 1 })}>
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-            <span className="tnum" aria-live="polite" aria-atomic="true">{regionPage + 1} / {regionPages} 页</span>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="下一页地区" aria-controls={regionListId} disabled={regionPage === regionPages - 1} onClick={() => setRegionPagination({ key: regionPageKey, page: regionPage + 1 })}>
-              <ChevronRight aria-hidden="true" />
-            </Button>
-          </nav>}
         </div>
       </aside>
     </section>
@@ -1270,7 +1215,6 @@ function RegionFlag({ code }: { code: string }) {
 }
 
 const NARROW = matchMedia("(max-width: 720px)")
-const SIDE_BY_SIDE = matchMedia("(min-width: 900px)")
 const REDUCE = matchMedia("(prefers-reduced-motion: reduce)")
 
 function subscribe(query: MediaQueryList, notify: () => void) {
