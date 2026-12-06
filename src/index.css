@@ -522,6 +522,7 @@ input[type="checkbox"]:focus-visible {
   min-width: 0;
   padding: 10px 16px;
   border-top: 1px solid var(--border);
+  contain: layout paint;
   font-size: 13px;
 }
 .globe-regions {

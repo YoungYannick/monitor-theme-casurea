@@ -4,7 +4,7 @@ import { Dialog, Tooltip } from "radix-ui"
 
 import {
   camera, clampLat, globeNodes, globeProfile, graticule, inkWidthWith, landPaths, layoutLabels,
-  GLOBE_ZOOM, prepareRings, groupedRegionRows, paginateRegionRows, VIEW, wrapLon, zoomView, type GlobeView, type Placed, type Quality,
+  GLOBE_ZOOM, prepareRings, regionSpan, groupedRegionRows, paginateRegionRows, VIEW, wrapLon, zoomView, type GlobeView, type Placed, type Quality,
 } from "@/lib/globe"
 import { COARSE_WORLD_OUTLINES, WORLD_OUTLINES } from "@/lib/world"
 import { MAP_DEFAULT_CENTER, MAP_DEFAULT_ZOOM, flatCamera, flatNodes, mapHitAreas, mapPaths, mapViewport, prepareMapRings, type FlatNode } from "@/lib/map"
@@ -560,6 +560,20 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
     setHoveredKey((current) => open ? key : current === key ? null : current)
   }
 
+  // 按地区跨度算缩放：尽量让该国/该城市铺满画布，超过上限时由 800% 兜住
+  const regionFitZoom = (span: { lon: number; lat: number }) => {
+    const margin = 0.8
+    const radius = VIEW.r * GLOBE_ZOOM.baseScale
+    const sin = (span: number) => Math.sin(span * Math.PI / 360)
+    const byLon = mode === "2d"
+      ? margin * viewport.w * 360 / (mapBounds.w * span.lon) * 100
+      : margin * frame.w / (2 * radius * sin(span.lon)) * 100
+    const byLat = mode === "2d"
+      ? margin * viewport.h * 180 / (mapBounds.h * span.lat) * 100
+      : margin * frame.h / (2 * radius * sin(span.lat)) * 100
+    return Math.min(byLon, byLat)
+  }
+
   const pick = (key: string | null, aim?: [number, number], group: string | null = null) => {
     // 再点一次同一个地区、或点「全部」= 取消筛选并放它继续自转（上游同此）
     if (!key || (key === region && group === regionGroup)) {
@@ -575,11 +589,14 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
     if (aim) {
       const center = { lon: wrapLon(aim[0]), lat: aim[1] }
       const current = cameraMotion.current?.target ?? zoomRef.current
-      const target = Math.max(current, mode === "3d" ? 120 : 135)
-      if (target > current && overviewZoom.current === null) overviewZoom.current = current
+      const row = rows.find((item) => item.region.key === key)
+      const fit = row ? regionFitZoom(regionSpan(row.region, rows)) : GLOBE_ZOOM.max
+      // 按地区跨度铺满画布；取消选中时恢复到选中前的倍率
+      const target = Math.max(GLOBE_ZOOM.min, Math.min(GLOBE_ZOOM.max, Math.round(fit)))
+      if (overviewZoom.current === null) overviewZoom.current = current
       if (mode === "3d") setFlatView(center)
       else setView({ ...center, lat: clampLat(center.lat) })
-      travelTo(center, target)
+      travelToRegion(center, target)
       setPinned(true)
     }
   }
@@ -811,6 +828,29 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
       const progress = t * t * (3 - 2 * t)
       applyZoom(fromZoom * (target / fromZoom) ** progress)
       const position = { lon: wrapLon(from.lon + delta * progress), lat: from.lat + (latitude - from.lat) * progress }
+      if (mode === "3d") setView(position)
+      else setFlatView(position)
+    })
+  }
+  const travelToRegion = (center: { lon: number; lat: number }, target: number) => {
+    const from = mode === "3d" ? view : { lon: flatView.lon, lat: flatLat }
+    const fromZoom = zoomRef.current
+    const delta = wrapLon(center.lon - from.lon)
+    const limit = flatLatLimitAt(target)
+    const latitude = mode === "3d" ? clampLat(center.lat) : Math.max(-limit, Math.min(limit, center.lat))
+    const middle = Math.max(GLOBE_ZOOM.min, Math.min(GLOBE_ZOOM.max, regionFitZoom({
+      lon: Math.max(2, Math.abs(delta) * 1.15),
+      lat: Math.max(1.5, Math.abs(latitude - from.lat) * 1.15),
+    })))
+    if (fromZoom <= middle * 1.15 || target <= middle * 1.15) { travelTo(center, target); return }
+    const duration = 480 + Math.min(260, Math.hypot(delta, latitude - from.lat) * 1.4)
+    tweenCamera(target, duration, (t) => {
+      const ease = (value: number) => value * value * (3 - 2 * value)
+      const zoom = t < 0.5
+        ? fromZoom * (middle / fromZoom) ** ease(t * 2)
+        : middle * (target / middle) ** ease((t - 0.5) * 2)
+      applyZoom(zoom)
+      const position = { lon: wrapLon(from.lon + delta * ease(t)), lat: from.lat + (latitude - from.lat) * ease(t) }
       if (mode === "3d") setView(position)
       else setFlatView(position)
     })

@@ -586,6 +586,28 @@ export function regionOf(node: Node): Region | null {
   return { key: city ? `${code} · ${city}` : code, code, city, label, base: [base[0], base[1]] }
 }
 
+/**
+ * 选中地区的经纬跨度：城市级用固定的城市视窗，国家级取该国的城市线索范围；
+ * 没有城市线索的国家保留最小视窗，最终缩放再受 800% 上限约束。
+ */
+export function regionSpan(region: Region, rows: { region: { code: string }; aim: [number, number] }[] = []): { lon: number; lat: number } {
+  const countryName = COUNTRY_NAMES[region.code]
+  if (region.city && region.label !== countryName) return { lon: 0.9, lat: 0.7 }
+  const points = rows.filter((row) => row.region.code === region.code).map((row) => row.aim)
+  if (points.length < 2) {
+    const base = COUNTRY_LL[region.code]
+    if (base) points.push(base)
+    for (const hint of CITY_HINTS) if (hint.country === region.code) points.push(hint.ll)
+  }
+  if (points.length < 2) return { lon: 1.2, lat: 0.9 }
+  const lons = points.map(([lon]) => lon)
+  const lats = points.map(([, lat]) => lat)
+  return {
+    lon: Math.max(1.2, Math.max(...lons) - Math.min(...lons)),
+    lat: Math.max(0.9, Math.max(...lats) - Math.min(...lats)),
+  }
+}
+
 export type GlobeNode = {
   /** 稳定信标键：聚合时为地区键，单台时为节点 ID */
   key: string
