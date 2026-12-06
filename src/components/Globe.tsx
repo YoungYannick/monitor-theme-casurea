@@ -272,10 +272,8 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
   // 画布实际像素尺寸：3D 用来计算标签留白，2D 用来适配完整地图
   const [box, setBox] = useState<{ w: number; h: number } | null>(null)
   const viewport = useMemo(() => mapViewport(box?.w, box?.h), [box])
-  const globeFrameFor = useCallback((percent: number) => {
-    const base = zoomView(percent, labelCount)
-    return globeFlows.length ? globeFlowView(base) : base
-  }, [labelCount, globeFlows.length])
+  // 无流向中心时也保留与流向相同的上下留白，避免默认球径超出画布被裁
+  const globeFrameFor = useCallback((percent: number) => globeFlowView(zoomView(percent, labelCount)), [labelCount])
   const globeFrame = useMemo(() => globeFrameFor(globeZoom), [globeFrameFor, globeZoom])
   const frame = mode === "2d"
     ? { w: viewport.w, h: viewport.h, cx: viewport.w / 2, cy: viewport.bounds.y + viewport.bounds.h / 2, r: viewport.bounds.w / 2 }

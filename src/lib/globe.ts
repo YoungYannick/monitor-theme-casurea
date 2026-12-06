@@ -543,9 +543,10 @@ export function trimLabel(text: string, max: number, measure?: LabelMeasure): st
 }
 
 /** 节点名优先于分组；城市/地区线索只在 hub 声明的国家内匹配 */
-export function cityHint(node: Pick<Node, "name" | "group" | "country">): { ll: [number, number]; name: string } | null {
+export function cityHint(node: Pick<Node, "name" | "group" | "country" | "public_remark" | "remark">): { ll: [number, number]; name: string } | null {
   const code = (node.country || "").trim().toUpperCase()
-  for (const value of [node.name, node.group]) {
+  // 公开备注匿名可见；私有备注只在登录态下发，有值才参与匹配
+  for (const value of [node.name, node.group, node.public_remark, node.remark]) {
     if (!value) continue
     // 兼容 Xi’an、Chișinău 与 Kuala_Lumpur-01；不移除数字，避免机场码命中长词/编号
     const text = value.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[’‘ʼ]/g, "'").replace(/[_.–—-]+/g, " ").replace(/\s+/g, " ")
