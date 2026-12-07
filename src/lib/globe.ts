@@ -8,9 +8,9 @@ import { CITY_HINTS, COUNTRY_CITY_FALLBACK, COUNTRY_LL, COUNTRY_NAMES } from "./
 import type { Node } from "@/lib/api"
 
 /** 画布与圆盘 上游 SVG 的 `viewBox="0 0 460 240"` 就是这几个数，改它们等于换一套构图 */
-export const VIEW = { w: 460, h: 240, cx: 230, cy: 120, r: 104 } as const
+export const VIEW = { w: 460, h: 240, cx: 230, cy: 120, r: 145 } as const
 export type GlobeView = Readonly<{ w: number; h: number; cx: number; cy: number; r: number }>
-export const GLOBE_ZOOM = { min: 50, max: 800, step: 5, default: 100, baseScale: 1.35 } as const
+export const GLOBE_ZOOM = { min: 50, max: 3200, step: 5, default: 100, baseScale: 1.0 } as const
 
 /** 缩放投影半径；画布高度不跟着半径长，放大到一定程度后圆盘会出画并被容器裁掉 */
 export function zoomView(percent: number, labelCount = 0): GlobeView {
@@ -345,7 +345,7 @@ export function regionOf(node: Node): Region | null {
 
 /**
  * 选中地区的经纬跨度：城市级用固定的城市视窗，国家级取该国的城市线索范围；
- * 没有城市线索的国家保留最小视窗，最终缩放再受 800% 上限约束
+ * 没有城市线索的国家保留最小视窗，最终缩放再受 3200% 上限约束
  */
 export function regionSpan(region: Region, rows: { region: { code: string }; aim: [number, number] }[] = []): { lon: number; lat: number } {
   const countryName = COUNTRY_NAMES[region.code]

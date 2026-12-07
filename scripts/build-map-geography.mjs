@@ -2,7 +2,7 @@
 // 用法：运行 scripts/build-map-geography.bat（自动下载固定版本数据、在临时目录安装
 // 构建期工具、重建并清理；构建期工具不进入本项目依赖）
 // 数据源：Natural Earth v5.1.2 的 1:10m Admin 0 Map Units（公有领域，数据层版本 5.1.1）
-// 处理：国家码归一到 COUNTRY_LL → 小岛/飞地面积过滤与环向统一 → 拓扑化后按权重 0.08
+// 处理：国家码归一到 COUNTRY_LL → 小岛/飞地面积过滤与环向统一 → 拓扑化后按权重 0.04
 // 抽稀（微型国家/飞地防塌缩）→ 派生 land/coast/borders/countries 四层 → quantize(360001)
 // 日常开发不需要运行；只有更新边界数据或调整精度时才重新生成
 // 特殊地区：KOS→XK、CLP→CP 按单元码；AC/TA/IC/EA/DG 按地理包围盒从 SH/ES/IO 复制多边形；
@@ -22,8 +22,13 @@ const { feature, meshArcs, mergeArcs, quantize } = require('topojson-client')
 const { presimplify, simplify } = require('topojson-simplify')
 const supported = new Set(Object.keys(COUNTRY_LL))
 const hemisphere = 2 * Math.PI
-const islandArea = 0.09 * (Math.PI / 180) ** 2
-const simplifyWeight = 0.08
+// 小岛/飞地面积过滤：除每国最大主多边形外，面积小于该值的岛屿多边形被丢弃
+// 单位为平方度（已换算成球面面积），1 平方度≈12392km²：0.09≈1115km²、0.01≈124km²、0.001≈12km²
+// 调小可保留更多小岛（体积与耗时略增），0=不过滤；特殊地区包围盒内的多边形不受此限制
+const islandArea = 0.01 * (Math.PI / 180) ** 2
+// 边界抽稀权重（Visvalingam 有效面积阈值）：低于该值的边界点被丢弃，越大越省、越小越细腻
+// 想提高高倍缩放下的边界细腻度可降到 0.02/0.01，0=完全不抽稀；文件体积与每帧投影耗时随之上升
+const simplifyWeight = 0.04
 
 function area(ring) {
   const measured = geoArea({ type: 'Polygon', coordinates: [ring] })
@@ -132,6 +137,8 @@ const missing = [...supported].filter((code) => !byCode.has(code))
 if (missing.length) throw new Error(`Missing geography for: ${missing.join(', ')}`)
 const countries = [...supported].sort().map((code) => ({ ...mergeArcs(simplified, byCode.get(code)), id: code }))
 const objects = { land, coast, borders, countries: { type: 'GeometryCollection', geometries: countries } }
+// 坐标量化到 360000×180000 网格（约 0.001° 分辨率，远小于屏幕像素，不是视觉瓶颈）
+// 网格调大更精细、文件更大；去掉这步则保留原始浮点坐标，只做格式转换不做量化
 const result = quantize({ ...simplified, objects }, 360001)
 for (const shape of [land, ...countries]) {
   const { geometry } = feature(result, shape)

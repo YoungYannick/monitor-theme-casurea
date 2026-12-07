@@ -53,7 +53,7 @@
   /* 账单页的到期警告红：与单色的 destructive 区分，亮暗都保持真正的红 */
   --danger: oklch(0.52 0.19 25);
   --danger-foreground: white;
-  /* 地图沿用主题灰阶，陆地与海面通过明度区分，流向与中心圈使用正文色系 */
+  /* 地图沿用主题灰阶，陆地与海面通过明度区分，流向与中心点使用正文色系 */
   --globe-ocean: var(--muted);
   --globe-land: color-mix(in oklch, var(--foreground) 20%, var(--card));
   --globe-country: color-mix(in oklch, var(--foreground) 52%, var(--card));
@@ -316,9 +316,9 @@ input[type="checkbox"]:focus-visible {
   -webkit-user-select: none;
 }
 .globe-atlas[data-drag="true"] { cursor: grabbing; }
-/* 桌面为页头、概览、筛选行、地图工具栏和一排详细卡合计预留约 650px */
+/* 桌面为页头、概览、筛选行、地图工具栏和一排详细卡合计预留约 602px */
 @media (min-width: 900px) {
-  .globe-atlas { max-height: clamp(160px, calc(100svh - 650px), 280px); }
+  .globe-atlas { max-height: clamp(208px, calc(100svh - 602px), 328px); }
 }
 /* 未按 Ctrl 滚轮时的操作提示：只盖在地图区上，不吃指针事件，触屏设备不出现 */
 .globe-zoom-hint {
@@ -426,8 +426,11 @@ input[type="checkbox"]:focus-visible {
 .globe-panel[data-map-flow-playing="true"] .globe-flow-pulse { animation-play-state: running; }
 .globe-flow-pulse-back { opacity: 0.28; }
 @keyframes globe-flow-travel { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
-.globe-flow-center { stroke: var(--globe-flow-center); stroke-width: 1.3px; }
-.globe-flow-center[data-back="true"] { stroke-dasharray: 2.5 3; opacity: 0.65; }
+.globe-flow-center { fill: var(--globe-flow-center); stroke: none; }
+.globe-flow-center[data-back="true"] { opacity: 0.45; }
+.globe-flow-center-halo { opacity: 0.85; }
+.globe-flow-center-halo[data-back="true"] { opacity: 0.35; }
+.globe-panel[data-marker-pulse="true"] .globe-flow-center-halo:not([data-back="true"]) { animation: globe-beacon-breathe 3.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .globe-flow-pulse { display: none; }
 }
@@ -447,6 +450,7 @@ input[type="checkbox"]:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .globe-beacon-shape { transition: none; }
   .globe-panel[data-marker-pulse="true"] .globe-beacon[data-marker-state="online"] .globe-pin-halo { animation: none; opacity: 0.6; }
+  .globe-panel[data-marker-pulse="true"] .globe-flow-center-halo { animation: none; }
 }
 .globe-node-tooltip {
   z-index: 60;

@@ -220,9 +220,20 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
   const choiceId = useId()
   // 画布实际像素尺寸：3D 用来计算标签留白，2D 用来适配完整地图
   const [box, setBox] = useState<{ w: number; h: number } | null>(null)
-  const viewport = useMemo(() => mapViewport(box?.w, box?.h), [box])
+  // 手机额外画布高度等量增加世界高度，保持 2:1；缩放百分比不变
+  const viewport = useMemo(() => {
+    const base = mapViewport(box?.w, box?.h)
+    if (!narrow || !box) return base
+    const h = base.bounds.h + 24
+    const w = h * 2
+    return { ...base, bounds: { x: (base.w - w) / 2, y: (base.h - h) / 2, w, h } }
+  }, [box, narrow])
   // 无流向中心时也保留与流向相同的上下留白，避免默认球径超出画布被裁
-  const globeFrameFor = useCallback((percent: number) => globeFlowView(zoomView(percent, labelCount)), [labelCount])
+  const globeFrameFor = useCallback((percent: number) => {
+    const frame = globeFlowView(zoomView(percent, labelCount))
+    // 窄屏半径补偿与手机画布的额外高度相配，缩放百分比不变
+    return narrow ? { ...frame, r: frame.r + 12 } : frame
+  }, [labelCount, narrow])
   const globeFrame = useMemo(() => globeFrameFor(globeZoom), [globeFrameFor, globeZoom])
   const frame = mode === "2d"
     ? { w: viewport.w, h: viewport.h, cx: viewport.w / 2, cy: viewport.bounds.y + viewport.bounds.h / 2, r: viewport.bounds.w / 2 }
@@ -512,7 +523,7 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
     setHoveredKey((current) => open ? key : current === key ? null : current)
   }
 
-  // 按地区跨度算缩放：尽量让该国/该城市铺满画布，超过上限时由 800% 兜住
+  // 按地区跨度算缩放：尽量让该国/该城市铺满画布，超过上限时由 3200% 兜住
   const regionFitZoom = (span: { lon: number; lat: number }) => {
     const margin = 0.8
     const radius = VIEW.r * GLOBE_ZOOM.baseScale
@@ -626,7 +637,7 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
     const base = globeFrameFor(100 / GLOBE_ZOOM.baseScale)
     const { pad } = globeCanvasAt(base)
     const fittedHeight = box.w * base.h / (base.w + pad * 2)
-    return Math.max(box.w / 2 + 8, Math.min(250 * base.h / VIEW.h, fittedHeight))
+    return Math.max(box.w / 2 + 8, Math.min(250 * base.h / VIEW.h, fittedHeight)) + 24
   }, [narrow, box, globeFrameFor, globeCanvasAt])
   const pixelScale = box && box.w > 0 && box.h > 0
     ? Math.max((frame.w + canvas.pad * 2) / box.w, frame.h / box.h)
@@ -896,6 +907,13 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
                   <stop offset="100%" stopColor={`var(--globe-pin-${state})`} stopOpacity="0" />
                 </radialGradient>
               ))}
+              {/* 流向中心点的中性色光晕，与信标同形式但不带状态色 */}
+              <radialGradient id={`${beaconGlowId}-neutral`}>
+                <stop offset="0%" stopColor="var(--globe-flow-center)" stopOpacity="0.65" />
+                <stop offset="38%" stopColor="var(--globe-flow-center)" stopOpacity="0.45" />
+                <stop offset="66%" stopColor="var(--globe-flow-center)" stopOpacity="0.2" />
+                <stop offset="100%" stopColor="var(--globe-flow-center)" stopOpacity="0" />
+              </radialGradient>
             </defs>
             <g aria-hidden="true">
             {mode === "3d" && <>
@@ -937,7 +955,10 @@ export function Globe({ nodes, flowCenter: flowTarget, region, regionGroup, onRe
             {/* 2D 标记按圆心选择唯一位置；圆环、光晕和点击区可跨过内部接缝 */}
             <g>
               {flowCenter && (
-                <circle className="globe-flow-center" data-map-flow-center data-back={flowCenterBack} cx={flowCenter.px} cy={flowCenter.py} r={8.7 * markerScale} aria-hidden="true" />
+                <>
+                  <circle className="globe-flow-center-halo" data-back={flowCenterBack} cx={flowCenter.px} cy={flowCenter.py} r={6.4 * markerScale} fill={`url(#${beaconGlowId}-neutral)`} aria-hidden="true" />
+                  <circle className="globe-flow-center" data-map-flow-center data-back={flowCenterBack} cx={flowCenter.px} cy={flowCenter.py} r={3 * markerScale} aria-hidden="true" />
+                </>
               )}
               {marker && (
                 <g className="globe-selected" aria-hidden="true">

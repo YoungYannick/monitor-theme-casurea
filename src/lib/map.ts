@@ -1,5 +1,4 @@
-import { GLOBE_ZOOM, wrapLon, type Camera, type GlobeNode, type GlobeView } from "./globe.ts"
-import type { Ring } from "./world.ts"
+import { GLOBE_ZOOM, wrapLon, type GlobeNode } from "./globe.ts"
 
 export const MAP_VIEW = { w: 460, h: 240, viewBox: "0 0 460 240" } as const
 /** Keep Europe and Asia on the left and the Americas on the right. The seam is in the Atlantic. */
@@ -15,7 +14,6 @@ export type FlatCamera = {
   at(lon: number, lat: number): MapPoint | null
 }
 export type FlatNode = GlobeNode & { px: number; py: number; visible: boolean }
-type GeoBox = { left: number; right: number; bottom: number; top: number }
 const EPS = 1e-9
 
 /** 用 CSS 像素作 SVG 坐标，完整世界居中铺开，四周仅留信标光晕所需的空间 */
@@ -74,63 +72,6 @@ export function flatCamera(lon = 0, lat = 0, zoom = MAP_DEFAULT_ZOOM, bounds: Ma
   return cam
 }
 
-/** 供现有左右标签排布使用；裁切外节点不参与排布，2D 的可见点 k 恒为 1 */
-export function mapLabelCamera(cam: FlatCamera, view: GlobeView): Pick<Camera, "view" | "at"> {
-  return { view, at(lon, lat) { const p = cam.at(lon, lat); return p?.visible ? { x: p.x, y: p.y, k: 1 } : null } }
-}
-
-/** 水平方向的可见经度可以跨越多个 360° 周期 */
-function geoBox(cam: FlatCamera): GeoBox {
-  const scale = cam.zoom / 100
-  const halfLon = 180 * cam.clip.w / cam.worldWidth
-  const halfLat = 90 * cam.clip.h / (cam.bounds.h * scale)
-  return { left: cam.lon - halfLon, right: cam.lon + halfLon, bottom: Math.max(-90, cam.lat - halfLat), top: Math.min(90, cam.lat + halfLat) }
-}
-
-/** Liang–Barsky：逐条海岸线裁切，不连接不同可见段，也不沿 viewport 补描边 */
-function clipLine(a: [number, number], b: [number, number], box: GeoBox): Ring | null {
-  const dx = b[0] - a[0]
-  const dy = b[1] - a[1]
-  const p = [-dx, dx, -dy, dy]
-  const q = [a[0] - box.left, box.right - a[0], a[1] - box.bottom, box.top - a[1]]
-  let first = 0
-  let last = 1
-  for (let i = 0; i < 4; i++) {
-    if (p[i] === 0) { if (q[i] < 0) return null; continue }
-    const t = q[i] / p[i]
-    if (p[i] < 0) first = Math.max(first, t)
-    else last = Math.min(last, t)
-    if (first > last) return null
-  }
-  return [[a[0] + dx * first, a[1] + dy * first], [a[0] + dx * last, a[1] + dy * last]]
-}
-
-const coordinate = (p: MapPoint) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`
-const same = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0]) < EPS && Math.abs(a[1] - b[1]) < EPS
-
-export function mapGraticule(cam: FlatCamera, lonStep = 30, latStep = 30): Array<{ d: string; width: number; equator: boolean }> {
-  const box = geoBox(cam)
-  const longitudeStep = Number.isFinite(lonStep) && lonStep >= 1 ? Math.min(360, lonStep) : 30
-  const latitudeStep = Number.isFinite(latStep) && latStep >= 1 ? Math.min(180, latStep) : 30
-  const wires: Array<{ d: string; width: number; equator: boolean }> = []
-  const line = (a: [number, number], b: [number, number], equator = false) => {
-    const clipped = clipLine(a, b, box)
-    if (!clipped || same(clipped[0], clipped[1])) return
-    wires.push({ d: `M ${coordinate(project(cam, clipped[0][0], clipped[0][1]))} L ${coordinate(project(cam, clipped[1][0], clipped[1][1]))}`, width: equator ? 1 : 0.65, equator })
-  }
-  for (let lon = -180; lon < 180; lon += longitudeStep) {
-    const first = Math.ceil((box.left - lon - EPS) / 360)
-    const last = Math.floor((box.right - lon + EPS) / 360)
-    for (let copy = first; copy <= last; copy++) {
-      const shifted = lon + copy * 360
-      line([shifted, -90], [shifted, 90])
-    }
-  }
-  const latitudes = new Set([0])
-  for (let lat = -90 + latitudeStep; lat < 90; lat += latitudeStep) latitudes.add(lat)
-  for (const lat of latitudes) line([box.left, lat], [box.right, lat], lat === 0)
-  return wires
-}
 
 /** 保留可见标记供组件裁切；非法坐标不生成针，原节点对象与顺序保持不变 */
 export function flatNodes(points: GlobeNode[], cam: FlatCamera): FlatNode[] {
